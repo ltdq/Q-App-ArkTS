@@ -4,12 +4,12 @@ import { picker, fileIo } from '@kit.CoreFileKit';
 import { buffer } from '@kit.ArkTS';
 import { getStudyModel } from '../state/QnaStore';
 import { AppState, StudyModel } from '../state/StudyModel';
-import { Bank, containsIgnoreCase, SEARCH_PAGE_SIZE, SearchHit, Study } from '../model/Models';
-import { MiuixAppTokens, MiuixColors, MiuixSizes, MiuixSpacing, MiuixSprings, MiuixTypography } from '../miuix/MiuixTokens';
-import { clampNumber, lerpNumber, miuixCurve } from '../miuix/MiuixTheme';
+import { Bank, containsIgnoreCase, Question, questionHeading, SEARCH_PAGE_SIZE, SearchHit, Study } from '../model/Models';
+import { MiuixAppTokens, MiuixColors, MiuixDurations, MiuixGlass, MiuixShape, MiuixSizes, MiuixSpacing, MiuixSprings, MiuixTypography } from '../miuix/MiuixTokens';
+import { clampNumber, lerpNumber, miuixCurve, miuixGlassStroke, miuixShadow } from '../miuix/MiuixTheme';
 import { MiuixButtonRole, MiuixDialogButton, MiuixFloatingToolbar } from '../miuix/MiuixBasic';
 import { MiuixPopup } from '../miuix/MiuixOverlay';
-import { MIUIX_NAV_DURATION, MiuixNavDefault, MiuixNavDirection, miuixNavCurve } from '../miuix/MiuixNav';
+import { miuixNavPageCurve, miuixNavSharedCurve } from '../miuix/MiuixNav';
 import { RectVp, lengthToVp } from '../util/Geometry';
 import { richPlainText } from '../util/RichTextParser';
 import { LessonPage } from '../components/LessonPage';
@@ -30,6 +30,8 @@ enum DialogKind {
   NewListBookmark,
   NewListEmpty
 }
+
+const DIRECTORY_FACE_GAP: number = 6;
 
 const BOOKMARK_POPUP_WIDTH: number = 236;
 const BANK_MENU_POPUP_WIDTH: number = 224;
@@ -78,25 +80,84 @@ struct Index {
   @State private dialogBankIsList: boolean = false;
   @State private importInitialName: string = '';
   @State private createListOpen: boolean = false;
-  // 共享元素飞行层（题库/题单名称 ↔ 学习页顶栏标题；搜索结果题干 ↔ 学习页题干）
+  @State private directoryClosing: boolean = false;
+  @State private createListClosing: boolean = false;
+  // 目录当前题内容 ↔ 目录当前行内容 morph（克隆层在 Sheet 之上；打开/关闭用 directoryOpen/directoryClose 弹簧）
+  @State private morphActive: boolean = false;
+  @State private morphHeading: string = '';
+  @State private morphStem: string = '';
+  @State private morphX: number = 0;
+  @State private morphY: number = 0;
+  @State private morphW: number = 0;
+  @State private morphFont: number = MiuixAppTokens.questionStemFontSize;
+  @State private morphLine: number = MiuixAppTokens.questionStemFontSize * MiuixAppTokens.richTextLineHeightMultiplier;
+  @State private morphGap: number = MiuixSpacing.listRowGap;
+  @State private morphStemLines: number = 2;
+  @State private morphCurrentAlpha: number = 0;
+  // 整卡克隆外框（学习页题卡 bounds → 目录当前行整卡 bounds）
+  @State private morphCardX: number = 0;
+  @State private morphCardY: number = 0;
+  @State private morphCardW: number = 0;
+  @State private morphCardH: number = 0;
+  @State private hideLessonFace: boolean = false;
+  @State private hideDirectoryContent: boolean = false;
+  @State private hideLessonCard: boolean = false;
+  @State private hideDirectoryCard: boolean = false;
+  // Kotlin cards：目录打开 1→0 / 关闭 0→1（Linear tween 230ms 未答 / 310ms 已答）
+  @State private cardsProgress: number = 1;
+  // 目录非当前行让位/淡入进度（0 收拢隐藏 → 1 自然位置全显）
+  @State private directoryRowProgress: number = 0;
+  // 共享元素飞行层：题库名（双层 Text 交叉淡化 + 真实元素矩形）与搜索题干（单克隆）各自独立。
   @State private flightActive: boolean = false;
-  @State private flightKind: number = 0;
   @State private flightText: string = '';
   @State private flightX: number = 0;
   @State private flightY: number = 0;
   @State private flightScale: number = 1;
   @State private flightTargetX: number = 0;
   @State private flightTargetY: number = 0;
+  @State private flightTargetScale: number = 1;
   @State private flightWidth: number = 120;
+  @State private nameFlight: boolean = false;
+  @State private nameDrag: boolean = false;
+  @State private nameT: number = 0;
+  @State private nameText: string = '';
+  @State private nameAX: number = 0;
+  @State private nameAY: number = 0;
+  @State private nameAW: number = 0;
+  @State private nameBX: number = 0;
+  @State private nameBY: number = 0;
+  @State private nameBW: number = 0;
+  @State private nameStyleA: number = 0;
+  @State private nameStyleB: number = 0;
   @State private hideBankId: string = '';
   @State private hideHitId: string = '';
   @State private hideLessonTitle: boolean = false;
   @State private hideLessonStem: boolean = false;
   @State private suppressLessonNav: boolean = false;
   private flightSeq: number = 0;
+  private flightFromPager: boolean = false;
+  private nameSeq: number = 0;
+  private nameFromPager: boolean = false;
   private pendingImportUri: string = '';
   private searchSeq: number = 0;
   private pagerDragStart: number = 0;
+  private pagerDragStartPage: number = 0;
+  private lessonFaceRect: RectVp = new RectVp();
+  private lessonFaceValid: boolean = false;
+  private lessonCardRect: RectVp = new RectVp();
+  private lessonCardValid: boolean = false;
+  private directoryFaceRect: RectVp = new RectVp();
+  private directoryFaceValid: boolean = false;
+  private directoryCardRect: RectVp = new RectVp();
+  private directoryCardValid: boolean = false;
+  private directoryRowsShown: boolean = false;
+  private directoryMorphDone: boolean = false;
+  private morphSeq: number = 0;
+  // 真实元素静止布局矩形（onAreaChange globalPosition 不含祖先 translate）：活动行名 Text 与顶栏标题 Text。
+  private activeRowId: string = '';
+  private activeRowRect: RectVp = new RectVp();
+  private titleRect: RectVp = new RectVp();
+  private titleRectValid: boolean = false;
   private model: StudyModel | null = null;
   private unsubscribe: (() => void) | null = null;
   private unsubscribeMessages: (() => void) | null = null;
@@ -195,11 +256,11 @@ struct Index {
       return true;
     }
     if (this.createListOpen) {
-      this.createListOpen = false;
+      this.closeCreateList();
       return true;
     }
     if (this.directoryOpen) {
-      this.directoryOpen = false;
+      this.closeDirectory();
       return true;
     }
     if (this.bookmarkOpen) {
@@ -226,7 +287,14 @@ struct Index {
     if (!state.loaded) {
       return;
     }
+    if (!this.wide && this.flightActive && !this.nameFlight && state.study !== null) {
+      // 搜索结果命中另一题库时，飞行期间隐藏切换后当前题库行的名称，避免与学习页标题同时出现。
+      this.hideBankId = state.study.bank.id;
+    }
     if (this.wide) {
+      if (!this.nameFlight && !this.flightActive && !this.nameDrag) {
+        this.applyRestHides();
+      }
       return;
     }
     const wasLoaded = previous.loaded;
@@ -236,6 +304,9 @@ struct Index {
       this.goPhonePage(1);
     } else if (!isEmpty && wasLoaded && wasEmpty) {
       this.goPhonePage(0);
+    }
+    if (!this.nameFlight && !this.flightActive && !this.nameDrag) {
+      this.applyRestHides();
     }
   }
 
@@ -264,15 +335,33 @@ struct Index {
           this.page = this.app.study === null ? 1 : 0;
         }
         this.pagerQ = this.page;
+        if (this.nameFlight || this.nameDrag) {
+          this.abortNameFlight();
+        }
+        if (this.flightActive) {
+          this.abortStemFlight();
+        }
+        this.applyRestHides();
       }
     }
   }
 
   private closeAllOverlays(): void {
-    this.directoryOpen = false;
+    // 旋转/断点切换：目录与创建题单仍走 Sheet 收起动画（不触发目录 morph），结束回调后再卸载。
+    this.abortDirectoryMorph();
+    if (this.directoryOpen && !this.directoryClosing) {
+      this.directoryClosing = true;
+    }
+    if (this.directoryOpen) {
+      this.directoryRowProgress = 0;
+      this.directoryRowsShown = false;
+      this.cardsProgress = 1;
+    }
+    if (this.createListOpen && !this.createListClosing) {
+      this.createListClosing = true;
+    }
     this.bookmarkOpen = false;
     this.bankMenuOpen = false;
-    this.createListOpen = false;
     this.closeDialog();
   }
 
@@ -282,18 +371,39 @@ struct Index {
     }
     this.page = index;
     this.getUIContext().getFocusController().clearFocus();
-    // MiuixNav Push/Pop：顶层整宽滑动 + 被覆盖层 1/4 视差与轻微透明度衰减。
+    if (this.nameFlight && this.nameFromPager) {
+      this.abortNameFlight();
+    }
+    if (this.flightActive && this.flightFromPager) {
+      this.abortStemFlight();
+    }
+    // inLibrary 变化（底部导航/返回键/搜索跳题）驱动当前题库名 ↔ 学习页顶栏标题的共享飞行。
+    const started = !this.nameFlight && this.startPagerBankFlight(index);
+    if (!started && !this.nameFlight) {
+      // 目标行不可见/无学习会话：保持单份真实元素（只显示新页对应的一份）。
+      this.applyPagerStemHides(index);
+      this.applyDragHides(index);
+    }
+    // 平行式整宽切换（对齐 Kotlin HorizontalPager）：两页同时平移，学习页 x=-W*q、题库页 x=W*(1-q)。
+    // 程序化切页弹簧用 MiuixSprings.page (0.24, 0.95)；共享飞行用 shared (0.29, 0.94) 同时启动。
     this.getUIContext().animateTo({
-      duration: MIUIX_NAV_DURATION,
-      curve: miuixNavCurve()
+      curve: miuixNavPageCurve(),
+      onFinish: () => {
+        if (!this.nameFlight && !this.flightActive && !this.nameDrag) {
+          this.applyRestHides();
+        }
+      }
     }, () => {
       this.pagerQ = index;
     });
+    if (started) {
+      this.launchNameFlight(1);
+    }
   }
 
   private overlayOpen(): boolean {
-    return this.directoryOpen || this.bookmarkOpen || this.bankMenuOpen || this.createListOpen ||
-      this.dialogKind !== DialogKind.None;
+    return this.directoryOpen || this.directoryClosing || this.bookmarkOpen || this.bankMenuOpen ||
+      this.createListOpen || this.createListClosing || this.morphActive || this.dialogKind !== DialogKind.None;
   }
 
   // ---- 搜索 ----
@@ -370,64 +480,281 @@ struct Index {
 
   // ---- 选择/跳转 ----
 
-  private clearFlight(): void {
-    this.flightActive = false;
-    this.hideBankId = '';
+  private hasCurrentHit(): boolean {
+    const study = this.app.study;
+    if (study === null || study.items.length === 0) {
+      return false;
+    }
+    const id = study.items[study.position].id;
+    for (let i = 0; i < this.hits.length; i++) {
+      if (this.hits[i].id === id) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private currentStudyItemId(): string {
+    const study = this.app.study;
+    if (study === null || study.items.length === 0) {
+      return '';
+    }
+    return study.items[study.position].id;
+  }
+
+  // 静止态只保留当前页的真实共享元素（题库名部分）。
+  private applyNameRestHides(): void {
+    const study = this.app.study;
+    if (this.wide || study === null) {
+      this.hideBankId = '';
+      this.hideLessonTitle = false;
+      return;
+    }
+    if (this.page === 1) {
+      this.hideBankId = '';
+      this.hideLessonTitle = true;
+    } else {
+      this.hideBankId = study.bank.id;
+      this.hideLessonTitle = false;
+    }
+  }
+
+  // 静止态只保留当前页指示的真实题干（搜索命中存在时，题库页显示命中题干、学习页隐藏题干）。
+  private applyStemRestHides(): void {
     this.hideHitId = '';
-    this.hideLessonTitle = false;
-    this.hideLessonStem = false;
+    this.hideLessonStem = !this.wide && this.page === 1 && this.app.study !== null && this.hasCurrentHit();
+  }
+
+  private applyRestHides(): void {
+    this.applyNameRestHides();
+    this.applyStemRestHides();
     this.suppressLessonNav = false;
   }
 
-  private abortFlight(): void {
-    this.flightSeq++;
-    this.clearFlight();
+  // ---- 题库名共享元素（双层 Text 交叉淡化 + 真实元素矩形，无公式落点） ----
+
+  private onLessonTitleRect(rect: RectVp): void {
+    this.titleRect = new RectVp(rect.x, rect.y, rect.w, rect.h);
+    this.titleRectValid = rect.w > 0 && rect.h > 0;
   }
 
-  // 与页面 MiuixNav 同一弹簧曲线，把克隆元素的 x/y/scale 从源矩形飞到目标矩形。
-  private launchFlight(): void {
+  private withTitleFallbackWidth(): number {
+    return Math.max(80, this.winW - this.safeLeft - this.safeRight - 2 * MiuixSpacing.topBarHorizontal -
+      MiuixSizes.topAppBarButton * 2 - 16);
+  }
+
+  private titleRectForFlight(): RectVp {
+    if (this.titleRectValid) {
+      return this.titleRect;
+    }
+    const titleLine = MiuixTypography.title3.size * 1.4;
+    return new RectVp(this.safeLeft + MiuixSpacing.topBarHorizontal,
+      this.safeTop + (MiuixSizes.topAppBarButton - titleLine) / 2,
+      this.withTitleFallbackWidth(), titleLine);
+  }
+
+  private onLibraryActiveRowRect(bankId: string, rect: RectVp): void {
+    this.activeRowId = bankId;
+    this.activeRowRect = new RectVp(rect.x, rect.y, rect.w, rect.h);
+  }
+
+  // 当前题库/题单行必须正在题库页渲染（tab/搜索匹配）且名称中心落在列表可视范围内，否则降级。
+  private activeRowRectForFlight(): RectVp | null {
+    const study = this.app.study;
+    if (study === null) {
+      return null;
+    }
+    const bank = study.bank;
+    if (this.activeRowId !== bank.id) {
+      return null;
+    }
+    const q = this.libQuery.trim();
+    if (q.length > 0 && !containsIgnoreCase(bank.name, q)) {
+      return null;
+    }
+    if (this.libTab === 0 && bank.isList) {
+      return null;
+    }
+    if (this.libTab === 1 && !bank.isList) {
+      return null;
+    }
+    const rect = this.activeRowRect;
+    if (rect.w <= 0 || rect.h <= 0) {
+      return null;
+    }
+    const searchHeight = 46;
+    const tabsHeight = 46;
+    const listTop = this.safeTop + MiuixSpacing.pageTop + searchHeight + MiuixSpacing.cardGap + tabsHeight +
+      MiuixSpacing.cardGap;
+    const listBottom = this.winH - this.safeBottom - MiuixAppTokens.phoneActionHeight - MiuixSpacing.bottomBarVertical;
+    const centerY = rect.y + rect.h / 2;
+    if (centerY < listTop || centerY > listBottom) {
+      return null;
+    }
+    return rect;
+  }
+
+  // 克隆进度 0..1（弹簧可能轻微过冲，渲染统一 clamp）。
+  private nameProgress(): number {
+    return clampNumber(this.nameT, 0, 1);
+  }
+
+  private nameFontSize(style: number): number {
+    return style === 0 ? MiuixTypography.title3.size : MiuixTypography.body1.size;
+  }
+
+  private nameFontWeight(style: number): FontWeight {
+    return style === 0 ? FontWeight.Medium : FontWeight.Normal;
+  }
+
+  private nameFontColor(style: number): ResourceColor {
+    if (style === 1) {
+      return MiuixColors.primary;
+    }
+    return MiuixColors.onSurface;
+  }
+
+  private nameLayerX(): number {
+    const t = this.nameProgress();
+    return lerpNumber(this.nameAX, this.nameBX, t);
+  }
+
+  private nameLayerY(): number {
+    const t = this.nameProgress();
+    return lerpNumber(this.nameAY, this.nameBY, t);
+  }
+
+  private nameLayerW(): number {
+    const t = this.nameProgress();
+    return lerpNumber(this.nameAW, this.nameBW, t);
+  }
+
+  // 行名 → 顶栏标题：A = 真实行名 Text（当前项 primary 蓝/普通字重 16，或非当前 onSurface），B = 顶栏标题（onSurface Medium 20）。
+  private beginRowToTitleNameFlight(bank: Bank, nameRect: RectVp, sourceActive: boolean, suppressNav: boolean): boolean {
+    if (nameRect.w <= 0 || nameRect.h <= 0) {
+      return false;
+    }
+    const title = this.titleRectForFlight();
+    this.nameSeq++;
+    this.nameDrag = false;
+    this.nameFromPager = false;
+    this.nameText = bank.name;
+    this.nameAX = nameRect.x;
+    this.nameAY = nameRect.y;
+    this.nameAW = nameRect.w;
+    this.nameBX = title.x;
+    this.nameBY = title.y;
+    this.nameBW = title.w;
+    this.nameStyleA = sourceActive ? 1 : 2;
+    this.nameStyleB = 0;
+    this.nameT = 0;
+    this.hideBankId = bank.id;
+    this.hideLessonTitle = true;
+    this.suppressLessonNav = suppressNav;
+    this.nameFlight = true;
+    return true;
+  }
+
+  // 学习页顶栏标题 → 活动题库/题单行名：A = 标题，B = 行名（当前项恒为 primary 蓝/普通字重）。
+  private beginTitleToRowNameFlight(bank: Bank, nameRect: RectVp): boolean {
+    if (nameRect.w <= 0 || nameRect.h <= 0) {
+      return false;
+    }
+    const title = this.titleRectForFlight();
+    this.nameSeq++;
+    this.nameDrag = false;
+    this.nameFromPager = true;
+    this.nameText = bank.name;
+    this.nameAX = title.x;
+    this.nameAY = title.y;
+    this.nameAW = title.w;
+    this.nameBX = nameRect.x;
+    this.nameBY = nameRect.y;
+    this.nameBW = nameRect.w;
+    this.nameStyleA = 0;
+    this.nameStyleB = 1;
+    this.nameT = 0;
+    this.hideBankId = bank.id;
+    this.hideLessonTitle = true;
+    this.suppressLessonNav = false;
+    this.nameFlight = true;
+    return true;
+  }
+
+  // 点行选择题库：来源为点击行名（当前项蓝色/非当前 onSurface），目标为顶栏标题；隐藏两处真实元素仅留克隆。
+  private beginBankFlight(bank: Bank, nameRect: RectVp, sourceActive: boolean): boolean {
+    return this.beginRowToTitleNameFlight(bank, nameRect, sourceActive, true);
+  }
+
+  // 同帧批量切换：揭示目标真实元素（已按真实 onAreaChange 矩形与最终样式渲染）并移除克隆；
+  // 两个状态在同一同步回调内更新，ArkUI 合并到一次布局绘制，交接瞬间只存在一个元素（无重叠加重/无错位/无变色）。
+  private settleNameFlight(seq: number): void {
+    if (seq !== this.nameSeq) {
+      return;
+    }
+    this.applyNameRestHides();
+    this.nameFlight = false;
+    this.nameDrag = false;
+    this.nameFromPager = false;
+    this.suppressLessonNav = false;
+  }
+
+  private launchNameFlight(targetT: number): void {
+    const seq = this.nameSeq;
+    this.getUIContext().animateTo({
+      curve: miuixNavSharedCurve(),
+      onFinish: () => {
+        this.settleNameFlight(seq);
+      }
+    }, () => {
+      this.nameT = targetT;
+    });
+  }
+
+  private abortNameFlight(): void {
+    this.nameSeq++;
+    this.nameFlight = false;
+    this.nameDrag = false;
+    this.nameFromPager = false;
+    this.applyNameRestHides();
+  }
+
+  // ---- 搜索结果题干共享元素（保持既有单层缩放克隆；交接同样先显示目标再移除克隆） ----
+
+  private revealStemTarget(): void {
+    this.applyStemRestHides();
+  }
+
+  // 同帧揭示目标真实题干并移除克隆（单元素交接）。
+  private settleStemFlight(seq: number): void {
+    if (seq !== this.flightSeq) {
+      return;
+    }
+    this.revealStemTarget();
+    this.flightActive = false;
+    this.flightFromPager = false;
+    this.suppressLessonNav = false;
+  }
+
+  private launchStemFlight(): void {
     const seq = this.flightSeq;
     this.getUIContext().animateTo({
-      duration: MIUIX_NAV_DURATION,
-      curve: miuixNavCurve(),
+      curve: miuixNavSharedCurve(),
       onFinish: () => {
-        if (seq !== this.flightSeq) {
-          return;
-        }
-        this.clearFlight();
+        this.settleStemFlight(seq);
       }
     }, () => {
       this.flightX = this.flightTargetX;
       this.flightY = this.flightTargetY;
-      this.flightScale = 1;
+      this.flightScale = this.flightTargetScale;
     });
   }
 
-  // 源：题库/题单行名称文本；目标：学习页顶栏标题（20pt 标题 → 16pt 行名称缩放）。
-  private beginBankFlight(bank: Bank, rect: RectVp): void {
+  private abortStemFlight(): void {
     this.flightSeq++;
-    const titleLine = MiuixTypography.title3.size * 1.4;
-    const targetX = this.safeLeft + MiuixSpacing.topBarHorizontal;
-    const targetY = this.safeTop + (MiuixSizes.topAppBarButton - titleLine) / 2;
-    const buttonsReserve = MiuixSizes.topAppBarButton * 2 + 8 + MiuixSpacing.topBarHorizontal + 8;
-    const width = Math.max(80, this.winW - targetX - this.safeRight - buttonsReserve);
-    const scale = MiuixTypography.body1.size / MiuixTypography.title3.size;
-    const sourceX = rect.x + MiuixSpacing.listRowPaddingHorizontal + (bank.isList ? 32 : 0);
-    const sourceY = rect.y + Math.max(0, (rect.h - titleLine * scale) / 2);
-    this.flightKind = 0;
-    this.flightText = bank.name;
-    this.flightWidth = width;
-    this.flightX = sourceX;
-    this.flightY = sourceY;
-    this.flightScale = scale;
-    this.flightTargetX = targetX;
-    this.flightTargetY = targetY;
-    this.hideBankId = bank.id;
-    this.hideHitId = '';
-    this.hideLessonTitle = true;
-    this.hideLessonStem = false;
-    this.suppressLessonNav = true;
-    this.flightActive = true;
+    this.flightActive = false;
+    this.flightFromPager = false;
+    this.applyStemRestHides();
   }
 
   // 源：搜索结果行题干预览；目标：学习页题干（16pt 预览 → 22pt 正文，缩放系数 16/22）。
@@ -443,7 +770,6 @@ struct Index {
     const scale = MiuixTypography.body1.size / MiuixAppTokens.questionStemFontSize;
     const sourceX = rect.x + MiuixSpacing.listRowPaddingHorizontal;
     const sourceY = rect.y + 10 + 18 + 4;
-    this.flightKind = 1;
     this.flightText = hit.stem;
     this.flightWidth = width;
     this.flightX = sourceX;
@@ -451,25 +777,159 @@ struct Index {
     this.flightScale = scale;
     this.flightTargetX = targetX;
     this.flightTargetY = targetY;
-    this.hideBankId = '';
+    this.flightTargetScale = 1;
     this.hideHitId = hit.id;
-    this.hideLessonTitle = false;
     this.hideLessonStem = true;
     this.suppressLessonNav = true;
+    this.flightFromPager = false;
     this.flightActive = true;
   }
 
-  private selectBank(bank: Bank, rect: RectVp): void {
+  // 切换过程中同一时刻只显示目标页对应的那一份真实题干（有搜索命中时避免两页题干同时出现）。
+  private applyPagerStemHides(destination: number): void {
+    const hit = this.hasCurrentHit();
+    if (destination === 1) {
+      this.hideHitId = '';
+      this.hideLessonStem = hit;
+    } else {
+      this.hideLessonStem = false;
+      this.hideHitId = hit ? this.currentStudyItemId() : '';
+    }
+  }
+
+  // 切换过程中仅保留一份真实题库名（无克隆可用的降级分支：按阈值切换显隐）。
+  private applyDragHides(q: number): void {
+    const study = this.app.study;
+    if (study === null) {
+      return;
+    }
+    if (q >= 0.5) {
+      this.hideBankId = '';
+      this.hideLessonTitle = true;
+    } else {
+      this.hideBankId = study.bank.id;
+      this.hideLessonTitle = false;
+    }
+  }
+
+  // 点按导航/返回键切换手机学习↔题库页：触发活动题库/题单行名 ↔ 真实顶栏标题矩形的共享飞行。
+  private startPagerBankFlight(destination: number): boolean {
+    const study = this.app.study;
+    if (study === null) {
+      return false;
+    }
+    const rect = this.activeRowRectForFlight();
+    if (rect === null) {
+      return false;
+    }
+    if (destination === 1) {
+      const ok = this.beginTitleToRowNameFlight(study.bank, rect);
+      if (ok) {
+        this.applyPagerStemHides(1);
+      }
+      return ok;
+    }
+    const ok = this.beginRowToTitleNameFlight(study.bank, rect, true, false);
+    if (ok) {
+      this.nameFromPager = true;
+      this.applyPagerStemHides(0);
+    }
+    return ok;
+  }
+
+  // 手势按下：立即隐藏真实行名与标题，仅留双层克隆；A = 标题、B = 活动行名，进度直接跟 pagerQ。
+  private beginDragShare(): void {
+    const study = this.app.study;
+    if (study === null || this.wide) {
+      return;
+    }
+    const rect = this.activeRowRectForFlight();
+    if (rect === null) {
+      this.nameSeq++;
+      this.nameFlight = false;
+      this.nameDrag = false;
+      this.applyDragHides(this.page);
+      this.applyPagerStemHides(this.page);
+      return;
+    }
+    const title = this.titleRectForFlight();
+    this.nameSeq++;
+    this.nameDrag = true;
+    this.nameFromPager = true;
+    this.nameText = study.bank.name;
+    this.nameAX = title.x;
+    this.nameAY = title.y;
+    this.nameAW = title.w;
+    this.nameBX = rect.x;
+    this.nameBY = rect.y;
+    this.nameBW = rect.w;
+    this.nameStyleA = 0;
+    this.nameStyleB = 1;
+    this.nameT = clampNumber(this.pagerQ, 0, 1);
+    this.hideBankId = study.bank.id;
+    this.hideLessonTitle = true;
+    this.nameFlight = true;
+    this.applyPagerStemHides(this.page);
+  }
+
+  // 手势跟手：克隆位置/宽度线性插值，字号/字重/颜色由双层 Text 按 q 连续交叉淡化（无跳变）。
+  private updateDragShare(q: number): void {
+    this.nameT = q;
+    if (q >= 0.5) {
+      this.applyPagerStemHides(1);
+    } else {
+      this.applyPagerStemHides(0);
+    }
+  }
+
+  // 手势松手/取消：克隆沿共享弹簧落向目标页对应真实元素；先显示目标真实元素再移除克隆；回弹同理送回源元素。
+  private settlePager(destination: number): void {
+    if (this.nameDrag) {
+      this.applyPagerStemHides(destination);
+      const study = this.app.study;
+      this.hideBankId = study === null ? '' : study.bank.id;
+      this.hideLessonTitle = true;
+      this.launchNameFlight(destination === 1 ? 1 : 0);
+      this.getUIContext().animateTo({
+        curve: miuixNavPageCurve()
+      }, () => {
+        this.pagerQ = destination;
+      });
+      return;
+    }
+    if (this.nameFlight && this.nameFromPager) {
+      this.abortNameFlight();
+    }
+    if (this.flightActive && this.flightFromPager) {
+      this.abortStemFlight();
+    }
+    this.applyDragHides(destination);
+    this.applyPagerStemHides(destination);
+    this.getUIContext().animateTo({
+      curve: miuixNavPageCurve(),
+      onFinish: () => {
+        if (!this.nameFlight && !this.flightActive) {
+          this.applyRestHides();
+        }
+      }
+    }, () => {
+      this.pagerQ = destination;
+    });
+  }
+
+  private selectBank(bank: Bank, rect: RectVp, nameRect: RectVp): void {
     if (bank.size <= 0) {
       return;
     }
     const study = this.app.study;
     const isPhone = !this.wide;
-    if (study !== null && study.bank.id === bank.id) {
-      if (isPhone) {
-        this.beginBankFlight(bank, rect);
+    const sourceActive = study !== null && study.bank.id === bank.id;
+    if (sourceActive) {
+      if (isPhone && this.beginBankFlight(bank, nameRect, true)) {
         this.goPhonePage(0);
-        this.launchFlight();
+        this.launchNameFlight(1);
+      } else if (isPhone) {
+        this.goPhonePage(0);
       }
       return;
     }
@@ -477,15 +937,16 @@ struct Index {
     if (model === null) {
       return;
     }
+    let started = false;
     let seq = 0;
     if (isPhone) {
-      this.beginBankFlight(bank, rect);
-      seq = this.flightSeq;
+      started = this.beginBankFlight(bank, nameRect, false);
+      seq = this.nameSeq;
     }
     const bankId = bank.id;
-    // 等一帧让 suppressNav / hide 标记先传到学习页，避免切库瞬间旧题内容再叠一次内部 MiuixNav。
+    // 等一帧让 suppressNav / hide 标记先传到学习页，避免切库瞬间旧题内容再叠一次内部平行切题转场。
     setTimeout(() => {
-      if (isPhone && seq !== this.flightSeq) {
+      if (isPhone && started && seq !== this.nameSeq) {
         return;
       }
       model.select(bankId).then((): void => {
@@ -494,18 +955,20 @@ struct Index {
         if (!isPhone) {
           return;
         }
-        if (seq !== this.flightSeq) {
+        if (started && seq !== this.nameSeq) {
           return;
         }
         if (ok) {
           this.goPhonePage(0);
-          this.launchFlight();
-        } else {
-          this.abortFlight();
+          if (started) {
+            this.launchNameFlight(1);
+          }
+        } else if (started) {
+          this.abortNameFlight();
         }
       }).catch((): void => {
-        if (isPhone && seq === this.flightSeq) {
-          this.abortFlight();
+        if (isPhone && started && seq === this.nameSeq) {
+          this.abortNameFlight();
         }
       });
     }, 50);
@@ -517,14 +980,35 @@ struct Index {
       return;
     }
     const isPhone = !this.wide;
+    const study = this.app.study;
+    let stemStarted = false;
+    let nameStarted = false;
     let seq = 0;
+    let nameSeq = 0;
     if (isPhone) {
       this.beginStemFlight(hit, rect);
+      stemStarted = true;
       seq = this.flightSeq;
+      // 同一活动题库内的搜索命中：若活动行名可见，同时做“行名 → 顶栏标题”的双层交叉淡化共享飞行。
+      if (study !== null && study.bank.id === hit.bankId) {
+        const nameRect = this.activeRowRectForFlight();
+        if (nameRect !== null) {
+          nameStarted = this.beginRowToTitleNameFlight(study.bank, nameRect, true, true);
+        }
+      }
+      if (nameStarted) {
+        nameSeq = this.nameSeq;
+      } else {
+        this.hideBankId = study === null ? '' : study.bank.id;
+        this.hideLessonTitle = false;
+      }
     }
-    // 同上：先让学习页拿到 suppressNav=true / hideStem=true，再切题并开始共享飞行。
+    // 先让学习页拿到 suppressNav=true / hide 标记，再切题并开始共享飞行。
     setTimeout(() => {
-      if (isPhone && seq !== this.flightSeq) {
+      if (isPhone && stemStarted && seq !== this.flightSeq) {
+        return;
+      }
+      if (isPhone && nameStarted && nameSeq !== this.nameSeq) {
         return;
       }
       model.openQuestion(hit.bankId, hit.id).then((): void => {
@@ -533,25 +1017,335 @@ struct Index {
         if (!isPhone) {
           return;
         }
-        if (seq !== this.flightSeq) {
+        if (stemStarted && seq !== this.flightSeq) {
+          return;
+        }
+        if (nameStarted && nameSeq !== this.nameSeq) {
           return;
         }
         if (ok) {
           this.goPhonePage(0);
-          this.launchFlight();
+          if (stemStarted) {
+            this.launchStemFlight();
+          }
+          if (nameStarted) {
+            this.launchNameFlight(1);
+          }
         } else {
-          this.abortFlight();
+          if (stemStarted) {
+            this.abortStemFlight();
+          }
+          if (nameStarted) {
+            this.abortNameFlight();
+          }
         }
       }).catch((): void => {
-        if (isPhone && seq === this.flightSeq) {
-          this.abortFlight();
+        if (!isPhone) {
+          return;
+        }
+        if (stemStarted && seq === this.flightSeq) {
+          this.abortStemFlight();
+        }
+        if (nameStarted && nameSeq === this.nameSeq) {
+          this.abortNameFlight();
         }
       });
     }, 50);
   }
 
-  private jumpFromDirectory(index: number): void {
+  private directoryFadeDuration(): number {
+    const study = this.app.study;
+    return study !== null && study.answer !== null ? MiuixDurations.sheetAnswered : MiuixDurations.sheet;
+  }
+
+  // Kotlin cards tween：Linear，230ms（未答）/ 310ms（已答）；打开 immediate 1→0，关闭与整卡回飞同时 0→1。
+  private animateCards(target: number, duration: number): void {
+    this.getUIContext().animateTo({
+      duration: duration,
+      curve: Curve.Linear
+    }, () => {
+      this.cardsProgress = target;
+    });
+  }
+
+  private animateDirectoryRows(target: number): void {
+    this.getUIContext().animateTo({
+      curve: miuixCurve(target === 1 ? MiuixSprings.directoryOpen : MiuixSprings.directoryClose)
+    }, () => {
+      this.directoryRowProgress = target;
+    });
+  }
+
+  private ensureDirectoryRowsShown(): void {
+    if (!this.directoryOpen || this.directoryClosing || this.directoryRowsShown) {
+      return;
+    }
+    this.directoryRowsShown = true;
+    this.animateDirectoryRows(1);
+  }
+
+  private openDirectory(): void {
+    if (this.directoryOpen) {
+      return;
+    }
+    this.abortDirectoryMorph();
+    this.directoryClosing = false;
+    this.directoryMorphDone = false;
+    this.directoryFaceValid = false;
+    this.directoryCardValid = false;
+    this.directoryRowsShown = false;
+    this.directoryRowProgress = 0;
+    this.hideLessonFace = false;
+    this.hideDirectoryContent = false;
+    this.hideLessonCard = false;
+    this.hideDirectoryCard = false;
+    this.directoryOpen = true;
+    this.animateCards(0, this.directoryFadeDuration());
+  }
+
+  private currentMorphQuestion(): Question | null {
+    const study = this.app.study;
+    if (study === null || study.items.length === 0) {
+      return null;
+    }
+    return study.items[study.position].question;
+  }
+
+  private onLessonFaceRect(rect: RectVp): void {
+    this.lessonFaceRect = new RectVp(rect.x, rect.y, rect.w, rect.h);
+    this.lessonFaceValid = rect.w > 0 && rect.h > 0;
+  }
+
+  private onLessonCardRect(rect: RectVp): void {
+    this.lessonCardRect = new RectVp(rect.x, rect.y, rect.w, rect.h);
+    this.lessonCardValid = rect.w > 0 && rect.h > 0;
+  }
+
+  private onDirectoryCurrentRect(index: number, rect: RectVp): void {
+    const study = this.app.study;
+    if (study === null || index !== study.position) {
+      return;
+    }
+    this.directoryFaceRect = new RectVp(rect.x, rect.y, rect.w, rect.h);
+    this.directoryFaceValid = rect.w > 0 && rect.h > 0;
+    if (this.directoryOpen && !this.directoryClosing) {
+      this.ensureDirectoryRowsShown();
+      this.maybeStartDirectoryOpenMorph();
+    }
+  }
+
+  private onDirectoryCardRect(index: number, rect: RectVp): void {
+    const study = this.app.study;
+    if (study === null || index !== study.position) {
+      return;
+    }
+    this.directoryCardRect = new RectVp(rect.x, rect.y, rect.w, rect.h);
+    this.directoryCardValid = rect.w > 0 && rect.h > 0;
+    if (this.directoryOpen && !this.directoryClosing) {
+      this.ensureDirectoryRowsShown();
+      this.maybeStartDirectoryOpenMorph();
+    }
+  }
+
+  private maybeStartDirectoryOpenMorph(): void {
+    if (this.morphActive || this.directoryClosing || !this.directoryOpen || this.directoryMorphDone) {
+      return;
+    }
+    if (!this.lessonFaceValid || !this.lessonCardValid || !this.directoryFaceValid || !this.directoryCardValid) {
+      return;
+    }
+    const q = this.currentMorphQuestion();
+    if (q === null) {
+      return;
+    }
+    this.startDirectoryOpenMorph(q);
+  }
+
+  private finishDirectoryMorph(): void {
+    this.morphActive = false;
+    this.hideLessonFace = false;
+    this.hideDirectoryContent = false;
+    this.hideLessonCard = false;
+    this.hideDirectoryCard = false;
+  }
+
+  private abortDirectoryMorph(): void {
+    this.morphSeq++;
+    this.morphActive = false;
+    this.hideLessonFace = false;
+    this.hideDirectoryContent = false;
+    this.hideLessonCard = false;
+    this.hideDirectoryCard = false;
+  }
+
+  // 打开目录：整卡克隆（MiuixCard 表面 + topic/题干）从学习页当前题卡 bounds 飞到目录当前行整卡 bounds，
+  // 同时隐藏真实两卡；选项/解析由 cardsProgress 1→0 渐隐（Index 在 openDirectory 同时启动 tween）。
+  private startDirectoryOpenMorph(q: Question): void {
+    if (this.morphActive || this.directoryClosing || !this.directoryOpen) {
+      return;
+    }
+    const fromFace = this.lessonFaceRect;
+    const toFace = this.directoryFaceRect;
+    const fromCard = this.lessonCardRect;
+    const toCard = this.directoryCardRect;
+    this.directoryMorphDone = true;
+    const seq = ++this.morphSeq;
+    this.morphHeading = questionHeading(q);
+    this.morphStem = q.stem;
+    this.morphX = fromFace.x;
+    this.morphY = fromFace.y;
+    this.morphW = fromFace.w;
+    this.morphCardX = fromCard.x;
+    this.morphCardY = fromCard.y;
+    this.morphCardW = fromCard.w;
+    this.morphCardH = fromCard.h;
+    this.morphFont = MiuixAppTokens.questionStemFontSize;
+    this.morphLine = MiuixAppTokens.questionStemFontSize * MiuixAppTokens.richTextLineHeightMultiplier;
+    this.morphGap = MiuixSpacing.listRowGap;
+    this.morphStemLines = 2;
+    this.morphCurrentAlpha = 0;
+    this.morphActive = true;
+    this.hideLessonFace = true;
+    this.hideDirectoryContent = true;
+    this.hideLessonCard = true;
+    this.hideDirectoryCard = true;
+    this.getUIContext().animateTo({
+      curve: miuixCurve(MiuixSprings.directoryOpen),
+      onFinish: () => {
+        if (seq !== this.morphSeq) {
+          return;
+        }
+        this.finishDirectoryMorph();
+      }
+    }, () => {
+      this.morphCardX = toCard.x;
+      this.morphCardY = toCard.y;
+      this.morphCardW = toCard.w;
+      this.morphCardH = toCard.h;
+      this.morphX = toFace.x;
+      this.morphY = toFace.y;
+      this.morphW = toFace.w;
+      this.morphFont = MiuixTypography.body1.size;
+      this.morphLine = MiuixTypography.body1.size * 1.4;
+      this.morphGap = DIRECTORY_FACE_GAP;
+      this.morphCurrentAlpha = 1;
+    });
+  }
+
+  // 关闭目录：整卡克隆从目录当前行整卡 bounds 飞回学习页题卡 bounds（directoryClose 弹簧 .34/.96，
+  // 与 Sheet 收起/选项解析 0→1 tween 同时）；若打开 morph 仍在进行，则从克隆当前位置直接反向飞回。
+  private startDirectoryCloseMorph(): void {
+    const q = this.currentMorphQuestion();
+    if (q === null || !this.lessonFaceValid || !this.lessonCardValid) {
+      this.abortDirectoryMorph();
+      return;
+    }
+    const resume = this.morphActive;
+    if (!resume && (!this.directoryFaceValid || !this.directoryCardValid)) {
+      this.abortDirectoryMorph();
+      return;
+    }
+    const toFace = this.lessonFaceRect;
+    const toCard = this.lessonCardRect;
+    const seq = ++this.morphSeq;
+    this.morphHeading = questionHeading(q);
+    this.morphStem = q.stem;
+    if (!resume) {
+      const fromFace = this.directoryFaceRect;
+      const fromCard = this.directoryCardRect;
+      this.morphX = fromFace.x;
+      this.morphY = fromFace.y;
+      this.morphW = fromFace.w;
+      this.morphCardX = fromCard.x;
+      this.morphCardY = fromCard.y;
+      this.morphCardW = fromCard.w;
+      this.morphCardH = fromCard.h;
+      this.morphFont = MiuixTypography.body1.size;
+      this.morphLine = MiuixTypography.body1.size * 1.4;
+      this.morphGap = DIRECTORY_FACE_GAP;
+      this.morphCurrentAlpha = 1;
+    }
+    this.morphStemLines = 3;
+    this.morphActive = true;
+    this.hideLessonFace = true;
+    this.hideDirectoryContent = true;
+    this.hideLessonCard = true;
+    this.hideDirectoryCard = true;
+    this.getUIContext().animateTo({
+      curve: miuixCurve(MiuixSprings.directoryClose),
+      onFinish: () => {
+        if (seq !== this.morphSeq) {
+          return;
+        }
+        this.finishDirectoryMorph();
+      }
+    }, () => {
+      this.morphCardX = toCard.x;
+      this.morphCardY = toCard.y;
+      this.morphCardW = toCard.w;
+      this.morphCardH = toCard.h;
+      this.morphX = toFace.x;
+      this.morphY = toFace.y;
+      this.morphW = toFace.w;
+      this.morphFont = MiuixAppTokens.questionStemFontSize;
+      this.morphLine = MiuixAppTokens.questionStemFontSize * MiuixAppTokens.richTextLineHeightMultiplier;
+      this.morphGap = MiuixSpacing.listRowGap;
+      this.morphCurrentAlpha = 0;
+    });
+  }
+
+  private closeDirectory(): void {
+    if (!this.directoryOpen || this.directoryClosing) {
+      return;
+    }
+    this.directoryClosing = true;
+    this.animateDirectoryRows(0);
+    this.animateCards(1, this.directoryFadeDuration());
+    if (this.currentMorphQuestion() !== null && this.lessonFaceValid && this.lessonCardValid &&
+      this.directoryFaceValid && this.directoryCardValid) {
+      this.startDirectoryCloseMorph();
+    } else {
+      this.abortDirectoryMorph();
+    }
+  }
+
+  private onDirectoryClosed(): void {
     this.directoryOpen = false;
+    this.directoryClosing = false;
+    this.directoryMorphDone = false;
+    this.directoryRowsShown = false;
+    this.directoryRowProgress = 0;
+    this.cardsProgress = 1;
+    if (!this.morphActive) {
+      this.hideLessonFace = false;
+      this.hideDirectoryContent = false;
+      this.hideLessonCard = false;
+      this.hideDirectoryCard = false;
+    }
+  }
+
+  private closeCreateList(): void {
+    if (!this.createListOpen || this.createListClosing) {
+      return;
+    }
+    this.createListClosing = true;
+  }
+
+  private onCreateListClosed(): void {
+    this.createListOpen = false;
+    this.createListClosing = false;
+  }
+
+  private jumpFromDirectory(index: number): void {
+    if (this.directoryClosing) {
+      return;
+    }
+    // 跳题：保持 Sheet 收起动画（无 current-question morph），sheet 下滑同时学习页平行切题；
+    // 选项/解析恢复 1（Linear 230/310），目录行收拢淡出。
+    this.abortDirectoryMorph();
+    this.directoryClosing = true;
+    this.animateDirectoryRows(0);
+    this.animateCards(1, this.directoryFadeDuration());
     const model = this.model;
     if (model !== null) {
       model.focus(index);
@@ -703,7 +1497,7 @@ struct Index {
   }
 
   private confirmCreateList(name: string, ids: string[]): void {
-    this.createListOpen = false;
+    this.closeCreateList();
     const model = this.model;
     if (model !== null) {
       model.createList(name, ids);
@@ -775,6 +1569,7 @@ struct Index {
     if (this.app.study === null) {
       this.dialogKind = DialogKind.NewListEmpty;
     } else {
+      this.createListClosing = false;
       this.createListOpen = true;
     }
   }
@@ -978,17 +1773,26 @@ struct Index {
           wide: true,
           inset: this.sidebarInset(),
           titleOffset: this.sidebarTitleOffset(),
-          locked: this.directoryOpen,
+          locked: this.directoryOpen || this.directoryClosing,
           safeTop: this.safeTop,
           safeBottom: this.safeBottom,
           safeLeft: this.safeLeft,
           safeRight: this.safeRight,
-          viewportWidth: Math.max(0, this.winW - this.safeLeft - this.safeRight - this.sidebarInset()),
+          viewportWidth: this.winW,
+          hideFace: this.hideLessonFace,
+          onFaceRect: (rect: RectVp) => {
+            this.onLessonFaceRect(rect);
+          },
+          hideCard: this.hideLessonCard,
+          cardsProgress: this.cardsProgress,
+          onCardRect: (rect: RectVp) => {
+            this.onLessonCardRect(rect);
+          },
           onBookmark: () => {
             this.openBookmark();
           },
           onDirectory: () => {
-            this.directoryOpen = true;
+            this.openDirectory();
           },
           onRespond: (index: number) => {
             this.respond(index);
@@ -1068,8 +1872,8 @@ struct Index {
           onCreate: () => {
             this.onShowAllLists();
           },
-          onSelectBank: (bank: Bank, rect: RectVp) => {
-            this.selectBank(bank, rect);
+          onSelectBank: (bank: Bank, rect: RectVp, nameRect: RectVp) => {
+            this.selectBank(bank, rect, nameRect);
           },
           onManageBank: (bank: Bank, pressX: number, rowTop: number, rowBottom: number) => {
             this.openBankMenu(bank, pressX, rowTop, rowBottom);
@@ -1093,7 +1897,7 @@ struct Index {
   phoneWorkspace() {
     Stack({ alignContent: Alignment.Bottom }) {
       Stack({ alignContent: Alignment.TopStart }) {
-        // 学习页（底层）：切到题库时作为被覆盖层向左视差 1/4 并轻微衰减（MiuixNav Push）。
+        // 学习页：平行式 pager 的一页，x=-W*q；与题库页同时整宽反向移动，opacity 恒为 1。
         Stack() {
           if (this.app.study !== null) {
             LessonPage({
@@ -1101,20 +1905,32 @@ struct Index {
               wide: false,
               inset: 0,
               titleOffset: 0,
-              locked: this.directoryOpen,
+              locked: this.directoryOpen || this.directoryClosing,
               safeTop: this.safeTop,
               safeBottom: this.safeBottom,
               safeLeft: this.safeLeft,
               safeRight: this.safeRight,
-              viewportWidth: Math.max(0, this.winW - this.safeLeft - this.safeRight),
+              viewportWidth: this.winW,
               hideTitle: this.hideLessonTitle,
               hideStem: this.hideLessonStem,
+              hideFace: this.hideLessonFace,
               suppressNav: this.suppressLessonNav,
+              onFaceRect: (rect: RectVp) => {
+                this.onLessonFaceRect(rect);
+              },
+              onTitleRect: (rect: RectVp) => {
+                this.onLessonTitleRect(rect);
+              },
+              hideCard: this.hideLessonCard,
+              cardsProgress: this.cardsProgress,
+              onCardRect: (rect: RectVp) => {
+                this.onLessonCardRect(rect);
+              },
               onBookmark: () => {
                 this.openBookmark();
               },
               onDirectory: () => {
-                this.directoryOpen = true;
+                this.openDirectory();
               },
               onRespond: (index: number) => {
                 this.respond(index);
@@ -1130,10 +1946,9 @@ struct Index {
         .width('100%')
         .height('100%')
         .backgroundColor(MiuixColors.surface)
-        .translate({ x: MiuixNavDefault.coveredX(this.winW, this.pagerQ, MiuixNavDirection.Push) })
-        .opacity(MiuixNavDefault.coveredOpacity(this.pagerQ, MiuixNavDirection.Push))
+        .translate({ x: -(this.winW * this.pagerQ) })
         .hitTestBehavior(this.pagerQ >= 0.98 ? HitTestMode.None : HitTestMode.Default)
-        // 题库页（顶层）：整宽从右侧滑入；返回时向右整宽滑出，学习页从左侧 1/4 视差回位。
+        // 题库页：平行式 pager 的另一页，x=W*(1-q)；与学习页相邻平移，无覆盖/视差/淡出。
         Stack() {
           LibraryPage({
             study: this.app.study,
@@ -1157,8 +1972,11 @@ struct Index {
             onTabChange: (index: number) => {
               this.libTab = index;
             },
-            onSelectBank: (bank: Bank, rect: RectVp) => {
-              this.selectBank(bank, rect);
+            onSelectBank: (bank: Bank, rect: RectVp, nameRect: RectVp) => {
+              this.selectBank(bank, rect, nameRect);
+            },
+            onActiveRowRect: (bankId: string, rect: RectVp) => {
+              this.onLibraryActiveRowRect(bankId, rect);
             },
             onManageBank: (bank: Bank, pressX: number, rowTop: number, rowBottom: number) => {
               this.openBankMenu(bank, pressX, rowTop, rowBottom);
@@ -1174,7 +1992,7 @@ struct Index {
         .width('100%')
         .height('100%')
         .backgroundColor(MiuixColors.surface)
-        .translate({ x: MiuixNavDefault.topX(this.winW, this.pagerQ, MiuixNavDirection.Push) })
+        .translate({ x: this.winW * (1 - this.pagerQ) })
         .hitTestBehavior(this.pagerQ <= 0.02 ? HitTestMode.None : HitTestMode.Default)
       }
       .width('100%')
@@ -1184,7 +2002,18 @@ struct Index {
       .gesture(
         PanGesture({ fingers: 1, direction: PanDirection.Horizontal, distance: 12 })
           .onActionStart(() => {
+            if (this.overlayOpen() || this.wide) {
+              return;
+            }
+            if (this.nameFlight) {
+              this.abortNameFlight();
+            }
+            if (this.flightActive) {
+              this.abortStemFlight();
+            }
             this.pagerDragStart = this.pagerQ;
+            this.pagerDragStartPage = this.page;
+            this.beginDragShare();
           })
           .onActionUpdate((event: GestureEvent) => {
             if (this.overlayOpen() || this.wide) {
@@ -1194,6 +2023,12 @@ struct Index {
             // 左滑（offsetX 为负）拉出题库页，右滑拉回学习页。
             const q = clampNumber(this.pagerDragStart - event.offsetX / width, 0, 1);
             this.pagerQ = q;
+            if (this.nameDrag) {
+              this.updateDragShare(q);
+            } else {
+              this.applyDragHides(q);
+              this.applyPagerStemHides(q >= 0.5 ? 1 : 0);
+            }
             const destination = q >= 0.5 ? 1 : 0;
             if (destination !== this.page) {
               this.page = destination;
@@ -1209,21 +2044,11 @@ struct Index {
               destination = event.velocityX < 0 ? 1 : 0;
             }
             this.page = destination;
-            this.getUIContext().animateTo({
-              duration: MIUIX_NAV_DURATION,
-              curve: miuixNavCurve()
-            }, () => {
-              this.pagerQ = destination;
-            });
+            // 松手：克隆从当前跟手位置飞向目标页真实元素，页面同步落定；静止态只恢复目标页那一份真实元素。
+            this.settlePager(destination);
           })
           .onActionCancel(() => {
-            const destination = this.page;
-            this.getUIContext().animateTo({
-              duration: MIUIX_NAV_DURATION,
-              curve: miuixNavCurve()
-            }, () => {
-              this.pagerQ = destination;
-            });
+            this.settlePager(this.page);
           })
       )
       Column() {
@@ -1267,30 +2092,50 @@ struct Index {
   }
 
   @Builder
+  nameFlightOverlay() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      // 源样式层（行名/标题）：随进度淡出
+      Text(this.nameText)
+        .fontSize(this.nameFontSize(this.nameStyleA))
+        .fontWeight(this.nameFontWeight(this.nameStyleA))
+        .fontColor(this.nameFontColor(this.nameStyleA))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width(this.nameLayerW())
+        .position({ x: this.nameLayerX(), y: this.nameLayerY() })
+        .opacity(1 - this.nameProgress())
+        .hitTestBehavior(HitTestMode.None)
+        .id('sharedNameA')
+      // 目标样式层：随进度淡入；两层共用同一插值位置/宽度，完成时与真实目标元素重合
+      Text(this.nameText)
+        .fontSize(this.nameFontSize(this.nameStyleB))
+        .fontWeight(this.nameFontWeight(this.nameStyleB))
+        .fontColor(this.nameFontColor(this.nameStyleB))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width(this.nameLayerW())
+        .position({ x: this.nameLayerX(), y: this.nameLayerY() })
+        .opacity(this.nameProgress())
+        .hitTestBehavior(HitTestMode.None)
+        .id('sharedNameB')
+    }
+    .width('100%')
+    .height('100%')
+    .hitTestBehavior(HitTestMode.None)
+  }
+
+  @Builder
   flightOverlay() {
     Stack({ alignContent: Alignment.TopStart }) {
-      if (this.flightKind === 0) {
-        Text(this.flightText)
-          .fontSize(MiuixTypography.title3.size)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(MiuixColors.onSurface)
-          .lineHeight(MiuixTypography.title3.size * 1.4)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width(this.flightWidth)
-          .position({ x: this.flightX, y: this.flightY })
-          .scale({ x: this.flightScale, y: this.flightScale, centerX: 0, centerY: 0 })
-          .id('sharedFlightTitle')
-      } else {
-        Text(richPlainText(this.flightText))
-          .fontSize(MiuixAppTokens.questionStemFontSize)
-          .lineHeight(MiuixAppTokens.questionStemFontSize * MiuixAppTokens.richTextLineHeightMultiplier)
-          .fontColor(MiuixColors.onSurface)
-          .width(this.flightWidth)
-          .position({ x: this.flightX, y: this.flightY })
-          .scale({ x: this.flightScale, y: this.flightScale, centerX: 0, centerY: 0 })
-          .id('sharedFlightStem')
-      }
+      Text(richPlainText(this.flightText))
+        .fontSize(MiuixAppTokens.questionStemFontSize)
+        .lineHeight(MiuixAppTokens.questionStemFontSize * MiuixAppTokens.richTextLineHeightMultiplier)
+        .fontColor(MiuixColors.onSurface)
+        .width(this.flightWidth)
+        .position({ x: this.flightX, y: this.flightY })
+        .scale({ x: this.flightScale, y: this.flightScale, centerX: 0, centerY: 0 })
+        .hitTestBehavior(HitTestMode.None)
+        .id('sharedFlightStem')
     }
     .width('100%')
     .height('100%')
@@ -1306,8 +2151,21 @@ struct Index {
         winW: this.winW - this.safeLeft - this.safeRight,
         winH: this.winH,
         bottomInset: this.safeBottom,
+        closing: this.directoryClosing,
+        hideCurrentContent: this.hideDirectoryContent,
+        hideCurrentCard: this.hideDirectoryCard,
+        rowProgress: this.directoryRowProgress,
         onClose: () => {
-          this.directoryOpen = false;
+          this.closeDirectory();
+        },
+        onClosed: () => {
+          this.onDirectoryClosed();
+        },
+        onCurrentContentRect: (index: number, rect: RectVp) => {
+          this.onDirectoryCurrentRect(index, rect);
+        },
+        onCurrentCardRect: (index: number, rect: RectVp) => {
+          this.onDirectoryCardRect(index, rect);
         },
         onJump: (index: number) => {
           this.jumpFromDirectory(index);
@@ -1438,6 +2296,59 @@ struct Index {
   }
 
   @Builder
+  directoryMorphOverlay() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      // 整卡表面克隆：与学习页题卡/目录行同款 MiuixCard（cardFill + MiuixShape.card 圆角 + 玻璃描边 + low 阴影）
+      Column()
+        .width(this.morphCardW)
+        .height(this.morphCardH)
+        .position({ x: this.morphCardX, y: this.morphCardY })
+        .backgroundColor(MiuixColors.cardFill)
+        .borderRadius(MiuixShape.card)
+        .border({ width: MiuixGlass.strokeWidth, color: miuixGlassStroke() })
+        .shadow(miuixShadow(MiuixGlass.low))
+        .hitTestBehavior(HitTestMode.None)
+        .id('directoryMorphCard')
+      // 内容克隆：与目录行 QuestionFace 同构（heading + 当前标签 / 题干预览 2 行），落位时与真实行一致
+      Column() {
+        Row() {
+          Text(this.morphHeading)
+            .layoutWeight(1)
+            .fontSize(MiuixTypography.body2.size)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(MiuixColors.primary)
+            .lineHeight(20)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text('当前')
+            .fontSize(MiuixTypography.footnote1.size)
+            .fontColor(MiuixColors.onSurfaceVariantSummary)
+            .margin({ left: 8 })
+            .opacity(this.morphCurrentAlpha)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+        Text(richPlainText(this.morphStem))
+          .width('100%')
+          .margin({ top: this.morphGap })
+          .fontSize(this.morphFont)
+          .lineHeight(this.morphLine)
+          .fontColor(MiuixColors.onSurface)
+          .maxLines(this.morphStemLines)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .width(this.morphW)
+      .position({ x: this.morphX, y: this.morphY })
+      .alignItems(HorizontalAlign.Start)
+      .hitTestBehavior(HitTestMode.None)
+      .id('directoryMorphClone')
+    }
+    .width('100%')
+    .height('100%')
+    .hitTestBehavior(HitTestMode.None)
+  }
+
+  @Builder
   createListOverlay() {
     if (this.app.study !== null) {
       CreateListSheet({
@@ -1445,8 +2356,12 @@ struct Index {
         sheetHeight: this.winH * MiuixAppTokens.sheetPhoneHeightRatio,
         sheetWidth: this.createSheetWidth(),
         bottomInset: this.safeBottom,
+        closing: this.createListClosing,
         onClose: () => {
-          this.createListOpen = false;
+          this.closeCreateList();
+        },
+        onClosed: () => {
+          this.onCreateListClosed();
         },
         onCreate: (name: string, ids: string[]) => {
           this.confirmCreateList(name, ids);
@@ -1464,6 +2379,9 @@ struct Index {
       } else {
         this.phoneWorkspace()
       }
+      if (this.nameFlight) {
+        this.nameFlightOverlay()
+      }
       if (this.flightActive) {
         this.flightOverlay()
       }
@@ -1479,6 +2397,9 @@ struct Index {
       this.dialogOverlay()
       if (this.createListOpen) {
         this.createListOverlay()
+      }
+      if (this.morphActive) {
+        this.directoryMorphOverlay()
       }
     }
     .width('100%')

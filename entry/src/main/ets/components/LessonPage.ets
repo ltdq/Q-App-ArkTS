@@ -1,9 +1,10 @@
-import { MiuixAppTokens, MiuixColors, MiuixDurations, MiuixShape, MiuixSizes, MiuixSpacing, MiuixTypography } from '../miuix/MiuixTokens';
+import { MiuixAppTokens, MiuixColors, MiuixDurations, MiuixGlass, MiuixShape, MiuixSizes, MiuixSpacing, MiuixTypography } from '../miuix/MiuixTokens';
 import { MiuixCard, MiuixIconButton } from '../miuix/MiuixBasic';
 import { MiuixIconName } from '../miuix/MiuixIcons';
-import { MIUIX_TRANSPARENT } from '../miuix/MiuixTheme';
-import { MIUIX_NAV_DURATION, MiuixNavDefault, MiuixNavDirection, miuixNavCurve } from '../miuix/MiuixNav';
+import { MIUIX_TRANSPARENT, clampNumber } from '../miuix/MiuixTheme';
+import { MiuixNavDirection, MiuixNavParallel, miuixNavQuestionCurve } from '../miuix/MiuixNav';
 import { Item, Option, Question, Study, questionHeading } from '../model/Models';
+import { RectVp } from '../util/Geometry';
 import { RichTextView } from './RichText';
 import { OptionRow } from './OptionRow';
 
@@ -146,7 +147,7 @@ struct LessonGhost {
 }
 
 // 学习页：顶栏（题库名/书签/目录）+ 题干卡 + 选项卡 + 讲解卡。
-// 切题使用原生 MiuixNav（Push：新页从右整宽滑入、旧页快照向左 1/4 视差淡出；Pop 反向），
+// 切题使用平行式翻页（对齐 Kotlin AnimatedContent）：新旧页同时整宽反向移动、无重叠/视差/淡出；
 // 同题内的“查看/收起讲解”与作答走轻量淡入/展开动画。
 @Component
 export struct LessonPage {
@@ -162,7 +163,17 @@ export struct LessonPage {
   @Prop viewportWidth: number = 0;
   @Prop hideTitle: boolean = false;
   @Prop hideStem: boolean = false;
+  @Prop hideFace: boolean = false;
+  @Prop hideCard: boolean = false;
+  // 目录打开 1→0 / 关闭 0→1：选项/解析按 Kotlin cards 进度渐隐（Linear tween 由 Index 驱动）。
+  @Prop cardsProgress: number = 1;
   @Prop suppressNav: boolean = false;
+  onFaceRect: (rect: RectVp) => void = () => {
+  };
+  onCardRect: (rect: RectVp) => void = () => {
+  };
+  onTitleRect: (rect: RectVp) => void = () => {
+  };
   onBookmark: () => void = () => {
   };
   onDirectory: () => void = () => {
@@ -171,11 +182,12 @@ export struct LessonPage {
   };
   @State private scrolled: boolean = false;
   @State private explainAnim: number = 1;
+  @State private displayedAnswer: number | null = null;
   @State private ghostActive: boolean = false;
   @State private ghostQuestion: Question | null = null;
   @State private ghostAnswer: number | null = null;
   @State private navProgress: number = 1;
-  @State private navDirection: number = 1;
+  @State private navDirectionSign: number = 1;
   @State private navAnimating: boolean = false;
   private scroller: Scroller = new Scroller();
   private lastItemId: string = '';
@@ -186,15 +198,65 @@ export struct LessonPage {
   private lastQuestion: Question | null = null;
   private initialized: boolean = false;
   private navSeq: number = 0;
+  private explainSeq: number = 0;
 
   aboutToAppear(): void {
     this.captureState();
     this.initialized = this.study !== null;
-    this.explainAnim = 1;
+    this.displayedAnswer = this.currentAnswer();
+    this.explainAnim = this.displayedAnswer !== null ? 1 : 0;
     this.navProgress = 1;
-    this.navDirection = 1;
+    this.navDirectionSign = 1;
     this.ghostActive = false;
     this.ghostQuestion = null;
+  }
+
+  // 讲解收起：先把卡片的 1→0 动画播完（200ms Linear，对齐 Kotlin popupMorphBlur），结束后再移除卡片。
+  private showExplanation(answer: number): void {
+    const seq = ++this.explainSeq;
+    const already = this.displayedAnswer !== null;
+    this.displayedAnswer = answer;
+    if (!already) {
+      this.explainAnim = 0;
+      setTimeout(() => {
+        if (seq !== this.explainSeq) {
+          return;
+        }
+        this.getUIContext().animateTo({
+          duration: MiuixDurations.popupMorphBlur,
+          curve: Curve.Linear
+        }, () => {
+          this.explainAnim = 1;
+        });
+      }, 0);
+      return;
+    }
+    this.getUIContext().animateTo({
+      duration: MiuixDurations.popupMorphBlur,
+      curve: Curve.Linear
+    }, () => {
+      this.explainAnim = 1;
+    });
+  }
+
+  private hideExplanation(): void {
+    if (this.displayedAnswer === null) {
+      return;
+    }
+    const seq = ++this.explainSeq;
+    this.getUIContext().animateTo({
+      duration: MiuixDurations.popupMorphBlur,
+      curve: Curve.Linear,
+      onFinish: () => {
+        if (seq !== this.explainSeq) {
+          return;
+        }
+        this.displayedAnswer = null;
+        this.explainAnim = 0;
+      }
+    }, () => {
+      this.explainAnim = 0;
+    });
   }
 
   private captureState(): void {
@@ -212,6 +274,9 @@ export struct LessonPage {
     const item = this.currentItem();
     const study = this.study;
     if (item === null || study === null) {
+      this.explainSeq++;
+      this.displayedAnswer = null;
+      this.explainAnim = 0;
       this.lastItemId = '';
       this.initialized = false;
       this.ghostActive = false;
@@ -222,15 +287,19 @@ export struct LessonPage {
     if (!this.initialized) {
       this.initialized = true;
       this.captureState();
-      this.explainAnim = 1;
+      this.displayedAnswer = answer;
+      this.explainAnim = answer !== null ? 1 : 0;
       this.navProgress = 1;
-      this.navDirection = 1;
+      this.navDirectionSign = 1;
       this.ghostActive = false;
       this.ghostQuestion = null;
       return;
     }
     const itemChanged = item.id !== this.lastItemId;
     if (itemChanged) {
+      this.explainSeq++;
+      this.displayedAnswer = answer;
+      this.explainAnim = answer !== null ? 1 : 0;
       const previousQuestion = this.lastQuestion;
       const previousAnswer = this.lastAnswer;
       const forward = study.bank.id !== this.lastBankId || study.position > this.lastPosition ||
@@ -242,17 +311,15 @@ export struct LessonPage {
         this.navSeq++;
         this.ghostActive = false;
         this.ghostQuestion = null;
-        this.navDirection = 1;
+        this.navDirectionSign = 1;
         this.navProgress = 1;
         this.navAnimating = false;
-        this.explainAnim = answer !== null ? 1 : 0;
       } else {
         this.ghostQuestion = previousQuestion;
         this.ghostAnswer = previousAnswer;
         this.ghostActive = true;
-        this.navDirection = forward ? 1 : -1;
+        this.navDirectionSign = forward ? 1 : -1;
         this.navProgress = 0;
-        this.explainAnim = answer !== null ? 0 : 0;
         this.navAnimating = true;
         const seq = ++this.navSeq;
         setTimeout(() => {
@@ -260,8 +327,7 @@ export struct LessonPage {
             return;
           }
           this.getUIContext().animateTo({
-            duration: MIUIX_NAV_DURATION,
-            curve: miuixNavCurve(),
+            curve: miuixNavQuestionCurve(),
             onFinish: () => {
               if (seq !== this.navSeq) {
                 return;
@@ -276,17 +342,15 @@ export struct LessonPage {
         }, 0);
       }
     } else if (answer !== null && this.lastAnswer === null) {
-      this.explainAnim = 0;
-      setTimeout(() => {
-        this.getUIContext().animateTo({
-          duration: MiuixDurations.sheetAnswered,
-          curve: Curve.EaseOut
-        }, () => {
-          this.explainAnim = 1;
-        });
-      }, 0);
+      this.showExplanation(answer);
+    } else if (answer === null && this.lastAnswer !== null) {
+      // 保持讲解卡片在 displayedAnswer 中渲染，让 1→0 的收起动画播完再卸载。
+      this.hideExplanation();
     } else if (answer !== null) {
-      this.explainAnim = 1;
+      this.displayedAnswer = answer;
+      if (this.explainAnim < 1) {
+        this.showExplanation(answer);
+      }
     }
     this.lastItemId = item.id;
     this.lastPosition = study.position;
@@ -333,6 +397,28 @@ export struct LessonPage {
     return question === null ? [] : question.options;
   }
 
+  private hasExplanationCard(): boolean {
+    return this.currentAnswer() !== null;
+  }
+
+  private optionsEnd(): number {
+    return this.hasExplanationCard() ? 0.73 : 1;
+  }
+
+  private optionsCardAlpha(): number {
+    return clampNumber(this.cardsProgress / (this.optionsEnd() * 0.55), 0, 1);
+  }
+
+  private optionRowAlpha(index: number): number {
+    const count = this.optionList().length;
+    const start = count <= 1 ? 0 : 0.43 * index / (count - 1);
+    return clampNumber((this.cardsProgress / this.optionsEnd() - start) / 0.57, 0, 1);
+  }
+
+  private explanationCardsAlpha(): number {
+    return clampNumber((this.cardsProgress - 0.52) / 0.48, 0, 1);
+  }
+
   private bankName(): string {
     return this.study === null ? '' : this.study.bank.name;
   }
@@ -354,35 +440,23 @@ export struct LessonPage {
 
   private explanationTitle(): string {
     const question = this.currentQuestion();
-    return question === null ? '' : explanationTitleOf(question, this.currentAnswer());
+    return question === null || this.displayedAnswer === null ? '' : explanationTitleOf(question, this.displayedAnswer);
   }
 
   private slideWidth(): number {
     return this.viewportWidth > 0 ? this.viewportWidth : 360;
   }
 
-  private contentX(): number {
-    if (this.navDirection >= 0) {
-      return MiuixNavDefault.topX(this.slideWidth(), this.navProgress, MiuixNavDirection.Push);
-    }
-    return MiuixNavDefault.coveredX(this.slideWidth(), this.navProgress, MiuixNavDirection.Pop);
+  private navDirection(): MiuixNavDirection {
+    return this.navDirectionSign >= 0 ? MiuixNavDirection.Push : MiuixNavDirection.Pop;
   }
 
-  private contentOpacity(): number {
-    return this.navDirection >= 0 ? 1 :
-      MiuixNavDefault.coveredOpacity(this.navProgress, MiuixNavDirection.Pop);
+  private contentX(): number {
+    return MiuixNavParallel.incomingX(this.slideWidth(), this.navProgress, this.navDirection());
   }
 
   private ghostX(): number {
-    if (this.navDirection >= 0) {
-      return MiuixNavDefault.coveredX(this.slideWidth(), this.navProgress, MiuixNavDirection.Push);
-    }
-    return MiuixNavDefault.topX(this.slideWidth(), this.navProgress, MiuixNavDirection.Pop);
-  }
-
-  private ghostOpacity(): number {
-    return this.navDirection >= 0 ?
-      MiuixNavDefault.coveredOpacity(this.navProgress, MiuixNavDirection.Push) : 1;
+    return MiuixNavParallel.outgoingX(this.slideWidth(), this.navProgress, this.navDirection());
   }
 
   @Builder
@@ -396,6 +470,15 @@ export struct LessonPage {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .opacity(this.hideTitle ? 0 : 1)
+        .onAreaChange((oldValue: Area, newValue: Area) => {
+          const x = typeof newValue.globalPosition.x === 'number' ? newValue.globalPosition.x : 0;
+          const y = typeof newValue.globalPosition.y === 'number' ? newValue.globalPosition.y : 0;
+          const w = typeof newValue.width === 'number' ? newValue.width : 0;
+          const h = typeof newValue.height === 'number' ? newValue.height : 0;
+          if (w > 0 && h > 0) {
+            this.onTitleRect(new RectVp(x, y, w, h));
+          }
+        })
         .id('lessonTitle')
       Row({ space: 8 }) {
         MiuixIconButton({
@@ -433,73 +516,107 @@ export struct LessonPage {
     })
     .alignItems(VerticalAlign.Center)
     .backgroundColor(this.scrolled ? MiuixColors.barFill : MIUIX_TRANSPARENT)
-    .backdropBlur(this.scrolled ? 24 : 0)
+    .backdropBlur(this.scrolled ? MiuixGlass.materialBlurActionBarLight : 0)
     .hitTestBehavior(HitTestMode.Transparent)
     .zIndex(3)
   }
 
   @Builder
   questionCard() {
-    MiuixCard({
-      padTop: MiuixSpacing.cardPaddingTop,
-      padBottom: MiuixSpacing.cardPaddingBottom,
-      padStart: MiuixSpacing.cardPaddingHorizontal,
-      padEnd: MiuixSpacing.cardPaddingHorizontal,
-      nodeId: 'questionCard'
-    }) {
-      Column({ space: TOPIC_STEM_GAP }) {
-        Text(this.topicText())
-          .fontSize(MiuixTypography.body2.size)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(MiuixColors.primary)
-          .lineHeight(20)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .id('questionTopic')
-        Row() {
-          RichTextView({
-            source: this.stemText(),
-            fontSize: MiuixAppTokens.questionStemFontSize,
-            color: MiuixColors.onSurface
-          })
+    Column() {
+      MiuixCard({
+        padTop: MiuixSpacing.cardPaddingTop,
+        padBottom: MiuixSpacing.cardPaddingBottom,
+        padStart: MiuixSpacing.cardPaddingHorizontal,
+        padEnd: MiuixSpacing.cardPaddingHorizontal,
+        nodeId: 'questionCard'
+      }) {
+        Column({ space: TOPIC_STEM_GAP }) {
+          Text(this.topicText())
+            .fontSize(MiuixTypography.body2.size)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(MiuixColors.primary)
+            .lineHeight(20)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .opacity(this.hideFace ? 0 : 1)
+            .id('questionTopic')
+          Row() {
+            RichTextView({
+              source: this.stemText(),
+              fontSize: MiuixAppTokens.questionStemFontSize,
+              color: MiuixColors.onSurface
+            })
+          }
+          .width('100%')
+          .opacity(this.hideFace || this.hideStem ? 0 : 1)
+          .id('questionStem')
         }
         .width('100%')
-        .opacity(this.hideStem ? 0 : 1)
-        .id('questionStem')
+        .alignItems(HorizontalAlign.Start)
+        .onAreaChange((oldValue: Area, newValue: Area) => {
+          const x = typeof newValue.globalPosition.x === 'number' ? newValue.globalPosition.x : 0;
+          const y = typeof newValue.globalPosition.y === 'number' ? newValue.globalPosition.y : 0;
+          const w = typeof newValue.width === 'number' ? newValue.width : 0;
+          const h = typeof newValue.height === 'number' ? newValue.height : 0;
+          if (w > 0 && h > 0) {
+            this.onFaceRect(new RectVp(x, y, w, h));
+          }
+        })
+        .id('questionFace')
       }
-      .width('100%')
-      .alignItems(HorizontalAlign.Start)
     }
+    .width('100%')
+    .opacity(this.hideCard ? 0 : 1)
+    .onAreaChange((oldValue: Area, newValue: Area) => {
+      const x = typeof newValue.globalPosition.x === 'number' ? newValue.globalPosition.x : 0;
+      const y = typeof newValue.globalPosition.y === 'number' ? newValue.globalPosition.y : 0;
+      const w = typeof newValue.width === 'number' ? newValue.width : 0;
+      const h = typeof newValue.height === 'number' ? newValue.height : 0;
+      if (w > 0 && h > 0) {
+        this.onCardRect(new RectVp(x, y, w, h));
+      }
+    })
+    .id('questionCardWrap')
   }
 
   @Builder
   optionsCard() {
-    MiuixCard({ padTop: 0, padBottom: 0, padStart: 0, padEnd: 0, nodeId: 'optionsCard' }) {
-      Column() {
-        ForEach(this.optionList(), (option: Option, index: number) => {
-          if (index > 0) {
-            Row() {
-              Row()
+    Row() {
+      MiuixCard({ padTop: 0, padBottom: 0, padStart: 0, padEnd: 0, nodeId: 'optionsCard' }) {
+        Column() {
+          ForEach(this.optionList(), (option: Option, index: number) => {
+            Column() {
+              if (index > 0) {
+                Row() {
+                  Row()
+                    .width('100%')
+                    .height(MiuixSizes.popupDividerThickness)
+                    .backgroundColor(MiuixColors.dividerLine)
+                }
                 .width('100%')
-                .height(MiuixSizes.popupDividerThickness)
-                .backgroundColor(MiuixColors.dividerLine)
+                .padding({ left: MiuixSpacing.cardPaddingHorizontal, right: MiuixSpacing.cardPaddingHorizontal })
+              }
+              OptionRow({
+                option: option,
+                index: index,
+                answer: this.currentAnswer(),
+                onSelect: () => {
+                  this.onRespond(index);
+                }
+              })
             }
             .width('100%')
-            .padding({ left: MiuixSpacing.cardPaddingHorizontal, right: MiuixSpacing.cardPaddingHorizontal })
-          }
-          OptionRow({
-            option: option,
-            index: index,
-            answer: this.currentAnswer(),
-            onSelect: () => {
-              this.onRespond(index);
-            }
-          })
-        }, (option: Option, index: number) => this.currentItemId() + ':' + index.toString() + ':' + option.text + ':' +
-          option.correct.toString() + ':' + this.answerKey())
+            .opacity(this.optionRowAlpha(index))
+          }, (option: Option, index: number) => this.currentItemId() + ':' + index.toString() + ':' + option.text + ':' +
+            option.correct.toString() + ':' + this.answerKey())
+        }
+        .width('100%')
       }
-      .width('100%')
     }
+    .width('100%')
+    .opacity(this.optionsCardAlpha())
+    .id('optionsCardWrap')
   }
 
   @Builder
@@ -532,7 +649,7 @@ export struct LessonPage {
     }
     .width('100%')
     .id('explanation')
-    .opacity(this.explainAnim)
+    .opacity(this.explainAnim * this.explanationCardsAlpha())
     .translate({ y: (1 - this.explainAnim) * 12 })
   }
 
@@ -543,7 +660,7 @@ export struct LessonPage {
         Column({ space: MiuixSpacing.cardGap }) {
           this.questionCard()
           this.optionsCard()
-          if (this.currentAnswer() !== null) {
+          if (this.displayedAnswer !== null) {
             this.explanationCard()
           }
         }
@@ -595,8 +712,7 @@ export struct LessonPage {
         .height('100%')
         .backgroundColor(MiuixColors.surface)
         .translate({ x: this.ghostX() })
-        .opacity(this.ghostOpacity())
-        .zIndex(this.navDirection < 0 ? 2 : 1)
+        .zIndex(1)
         .hitTestBehavior(HitTestMode.None)
         .id('lessonGhost')
       }
@@ -607,8 +723,7 @@ export struct LessonPage {
       .height('100%')
       .backgroundColor(MiuixColors.surface)
       .translate({ x: this.contentX() })
-      .opacity(this.contentOpacity())
-      .zIndex(this.navDirection >= 0 ? 2 : 1)
+      .zIndex(2)
       .hitTestBehavior(this.navAnimating ? HitTestMode.None : HitTestMode.Default)
       this.topBar()
     }

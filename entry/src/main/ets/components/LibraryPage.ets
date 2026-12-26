@@ -26,7 +26,9 @@ export struct LibraryPage {
   };
   onTabChange: (index: number) => void = () => {
   };
-  onSelectBank: (bank: Bank, rect: RectVp) => void = () => {
+  onSelectBank: (bank: Bank, rect: RectVp, nameRect: RectVp) => void = () => {
+  };
+  onActiveRowRect: (bankId: string, rect: RectVp) => void = () => {
   };
   onManageBank: (bank: Bank, pressX: number, rowTop: number, rowBottom: number) => void = () => {
   };
@@ -79,8 +81,11 @@ export struct LibraryPage {
           extraBottom: this.safeBottom,
           hideBankId: this.hideBankId,
           hideHitId: this.hideHitId,
-          onSelectBank: (bank: Bank, rect: RectVp) => {
-            this.onSelectBank(bank, rect);
+          onSelectBank: (bank: Bank, rect: RectVp, nameRect: RectVp) => {
+            this.onSelectBank(bank, rect, nameRect);
+          },
+          onActiveRowRect: (bankId: string, rect: RectVp) => {
+            this.onActiveRowRect(bankId, rect);
           },
           onManageBank: (bank: Bank, pressX: number, rowTop: number, rowBottom: number) => {
             this.onManageBank(bank, pressX, rowTop, rowBottom);

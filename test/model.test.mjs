@@ -250,7 +250,7 @@ test('JSON 读写：保留换行/引号/反斜杠/Unicode，导出省略默认�
 });
 
 test('样例题库：173 题、4 选项，JSON 往返与已知答案', () => {
-  const source = readFileSync(resolve('test/fixtures/computer-organization.json'), 'utf8');
+  const source = readFileSync(resolve('../examples/计算机组成原理.json'), 'utf8');
   const questions = QuestionFile.read(source);
   assert.equal(questions.length, 173);
   for (const question of questions) {
@@ -272,9 +272,9 @@ test('样例题库：173 题、4 选项，JSON 往返与已知答案', () => {
     assert.ok(question, '找不到题干：' + fragment);
     return question.options.find((o) => o.correct).text;
   };
-  assert.equal(answer('共有几次命中 Cache'), '1 次');
-  assert.equal(answer('硬件只自动保存断点和处理器状态'), '只有处于中断允许状态，CPU 才能响应这类请求');
-  assert.equal(answer('该芯片至少需要多少个引脚'), '23 个');
+  assert.equal(answer('命中 Cache 的次数'), '1');
+  assert.equal(answer('中断隐指令完成的操作，除保护断点外'), '仅 Ⅰ、Ⅲ');
+  assert.equal(answer('用于选择存储芯片内部存储单元的引脚'), '地址引脚');
 });
 
 test('heading/matches/matchDetail/excerpt 与参考语义一致', () => {

@@ -131,6 +131,12 @@ export class MiuixGlass {
   static readonly strokeLightShadowAlpha: number = ${tokens.glass.strokeLightShadowAlpha};
   static readonly strokeDarkHighlightAlpha: number = ${tokens.glass.strokeDarkHighlightAlpha};
   static readonly strokeDarkShadowAlpha: number = ${tokens.glass.strokeDarkShadowAlpha};
+  // 上游 GlassMaterials: PuredThinGlass(20) / ActionBarMask(40 浅, 60 深) / PopupViewGlass & DialogGlass(60)。
+  static readonly materialBlurPuredThin: number = ${tokens.glass.materialBlurPuredThin};
+  static readonly materialBlurActionBarLight: number = ${tokens.glass.materialBlurActionBarLight};
+  static readonly materialBlurActionBarDark: number = ${tokens.glass.materialBlurActionBarDark};
+  static readonly materialBlurPopup: number = ${tokens.glass.materialBlurPopup};
+  static readonly materialBlurDialog: number = ${tokens.glass.materialBlurDialog};
 ${shadowClass({ low: tokens.glass.shadowLow, regular: tokens.glass.shadowRegular, float: tokens.glass.shadowFloat, sheet: tokens.glass.shadowSheet })}
 }
 
@@ -157,19 +163,6 @@ ${springClass}
 }
 
 
-// miuix-nav MiuixDefault 转场参数（上游 NavTransitions.kt / NavMotion.kt）：进入页整宽滑入，
-// 被覆盖页向相反方向视差 1/4 宽并轻微降低透明度；程序化转场约 500ms，spring .8/.95。
-export class MiuixNavTokens {
-  static readonly programmaticDuration: number = 500;
-  static readonly springResponse: number = 0.8;
-  static readonly springDamping: number = 0.95;
-  static readonly enterWidthRatio: number = 1.0;
-  static readonly coveredParallaxRatio: number = 0.25;
-  static readonly coveredAlphaFalloff: number = 0.1;
-  static readonly expansionInitialScale: number = 0.85;
-  static readonly expansionCornerRadius: number = 28;
-  static readonly opaqueDepth: number = 1;
-}
 
 export class MiuixAppTokens {
 ${appLines}

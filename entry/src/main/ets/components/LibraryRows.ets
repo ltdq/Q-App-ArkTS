@@ -14,12 +14,17 @@ export struct BankRow {
   @Prop bank: Bank = new Bank('', '', 0, false);
   @Prop active: boolean = false;
   @Prop hideName: boolean = false;
-  onSelect: (rect: RectVp) => void = () => {
+  onRowRect: (rect: RectVp) => void = () => {
+  };
+  onNameRect: (rect: RectVp) => void = () => {
+  };
+  onSelect: (rect: RectVp, nameRect: RectVp) => void = () => {
   };
   onManage: (pressX: number, rowTop: number, rowBottom: number) => void = () => {
   };
 
   private selfRect: RectVp = new RectVp();
+  private nameRect: RectVp = new RectVp();
 
   private description(): string {
     const kind = this.bank.isList ? '题单' : '题库';
@@ -32,10 +37,11 @@ export struct BankRow {
       scrollableDesc: this.description(),
       onRect: (rect: RectVp) => {
         this.selfRect = rect;
+        this.onRowRect(rect);
       },
       onTap: () => {
         if (this.bank.size > 0) {
-          this.onSelect(this.selfRect);
+          this.onSelect(this.selfRect, this.nameRect);
         }
       },
       onLongTap: (pressX: number, rowTop: number, rowBottom: number) => {
@@ -57,6 +63,16 @@ export struct BankRow {
           .opacity(this.hideName ? 0 : 1)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .onAreaChange((oldValue: Area, newValue: Area) => {
+            const x = typeof newValue.globalPosition.x === 'number' ? newValue.globalPosition.x : 0;
+            const y = typeof newValue.globalPosition.y === 'number' ? newValue.globalPosition.y : 0;
+            const w = typeof newValue.width === 'number' ? newValue.width : 0;
+            const h = typeof newValue.height === 'number' ? newValue.height : 0;
+            if (w > 0 && h > 0) {
+              this.nameRect = new RectVp(x, y, w, h);
+              this.onNameRect(this.nameRect);
+            }
+          })
         Text(this.bank.size.toString() + ' 题')
           .fontSize(MiuixTypography.footnote1.size)
           .fontColor(this.active ? MiuixColors.primary : MiuixColors.onSurfaceVariantSummary)

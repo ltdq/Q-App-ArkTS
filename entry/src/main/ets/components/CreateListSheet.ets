@@ -76,7 +76,10 @@ export struct CreateListSheet {
   @Prop sheetHeight: number = 0;
   @Prop sheetWidth: number = 0;
   @Prop bottomInset: number = 0;
+  @Prop closing: boolean = false;
   onClose: () => void = () => {
+  };
+  onClosed: () => void = () => {
   };
   onCreate: (name: string, ids: string[]) => void = () => {
   };
@@ -162,9 +165,14 @@ export struct CreateListSheet {
       sheetHeight: this.sheetHeight,
       sheetWidth: this.sheetWidth,
       bottomInset: this.bottomInset,
+      contentUnderBottomInset: true,
       nodeId: 'createListSheet',
+      closing: this.closing,
       onClose: () => {
         this.onClose();
+      },
+      onClosed: () => {
+        this.onClosed();
       }
     }) {
       Column({ space: 8 }) {
@@ -261,7 +269,8 @@ export struct CreateListSheet {
           }
           .width('100%')
           .layoutWeight(1)
-          .padding({ left: MiuixSpacing.pageHorizontal, right: MiuixSpacing.pageHorizontal, bottom: 8 })
+          .padding({ left: MiuixSpacing.pageHorizontal, right: MiuixSpacing.pageHorizontal })
+          .contentEndOffset(this.bottomInset + 8)
           .scrollBar(BarState.Off)
           .edgeEffect(EdgeEffect.Spring)
           .id('createListRows')

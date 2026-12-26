@@ -1,4 +1,4 @@
-import { MiuixAppTokens, MiuixColors, MiuixShape, MiuixSizes, MiuixSpacing, MiuixTypography } from './MiuixTokens';
+import { MiuixAppTokens, MiuixColors, MiuixDurations, MiuixShape, MiuixSizes, MiuixSpacing, MiuixTypography } from './MiuixTokens';
 import { MIUIX_TRANSPARENT, miuixPressFill } from './MiuixTheme';
 import { MiuixIcon, MiuixIconName } from './MiuixIcons';
 
@@ -12,9 +12,22 @@ export struct MiuixTextField {
   onChange: (value: string) => void = () => {
   };
   @State private value: string = '';
+  @State private focused: boolean = false;
 
   aboutToAppear(): void {
     this.value = this.initial;
+  }
+
+  private setFocused(value: boolean): void {
+    if (this.focused === value) {
+      return;
+    }
+    this.getUIContext().animateTo({
+      duration: MiuixDurations.fast,
+      curve: Curve.EaseInOut
+    }, () => {
+      this.focused = value;
+    });
   }
 
   build() {
@@ -24,6 +37,10 @@ export struct MiuixTextField {
       .padding({ left: MiuixSpacing.cardInsideCompactHorizontal, right: MiuixSpacing.cardInsideCompactHorizontal })
       .backgroundColor(MiuixColors.searchFieldFill)
       .borderRadius(MiuixShape.textField)
+      .border({
+        width: this.focused ? MiuixSizes.textFieldFocusBorderWidth : 0,
+        color: MiuixColors.primary
+      })
       .fontSize(MiuixTypography.body1.size)
       .fontColor(MiuixColors.onSurface)
       .placeholderColor(MiuixColors.onSurfaceVariantSummary)
@@ -37,6 +54,12 @@ export struct MiuixTextField {
       })
       .onSubmit(() => {
         this.getUIContext().getFocusController().clearFocus();
+      })
+      .onFocus(() => {
+        this.setFocused(true);
+      })
+      .onBlur(() => {
+        this.setFocused(false);
       })
       .id(this.nodeId)
   }
@@ -53,12 +76,25 @@ export struct MiuixSearchField {
   };
   onClear: () => void = () => {
   };
+  @State private focused: boolean = false;
+
+  private setFocused(value: boolean): void {
+    if (this.focused === value) {
+      return;
+    }
+    this.getUIContext().animateTo({
+      duration: MiuixDurations.fast,
+      curve: Curve.EaseInOut
+    }, () => {
+      this.focused = value;
+    });
+  }
 
   build() {
     Row() {
       MiuixIcon({
         name: MiuixIconName.Search,
-        iconSize: MiuixSizes.popupItemIconSize - 4,
+        iconSize: MiuixSizes.searchFieldIconSize,
         color: MiuixColors.onSurfaceVariantSummary
       })
       TextInput({ text: this.value, placeholder: this.placeholder })
@@ -78,6 +114,12 @@ export struct MiuixSearchField {
         .onSubmit(() => {
           this.getUIContext().getFocusController().clearFocus();
         })
+        .onFocus(() => {
+          this.setFocused(true);
+        })
+        .onBlur(() => {
+          this.setFocused(false);
+        })
       if (this.value.length > 0) {
         Row() {
           MiuixIcon({
@@ -86,8 +128,8 @@ export struct MiuixSearchField {
             color: MiuixColors.onSurfaceVariantSummary
           })
         }
-        .width(34)
-        .height(34)
+        .width(MiuixSizes.searchFieldClearButtonSize)
+        .height(MiuixSizes.searchFieldClearButtonSize)
         .justifyContent(FlexAlign.Center)
         .borderRadius(MiuixShape.pill)
         .onClick(() => {
@@ -104,6 +146,10 @@ export struct MiuixSearchField {
     .alignItems(VerticalAlign.Center)
     .backgroundColor(MiuixColors.searchFieldFill)
     .borderRadius(MiuixShape.textField)
+    .border({
+      width: this.focused ? MiuixSizes.textFieldFocusBorderWidth : 0,
+      color: MiuixColors.primary
+    })
     .id(this.nodeId)
   }
 }

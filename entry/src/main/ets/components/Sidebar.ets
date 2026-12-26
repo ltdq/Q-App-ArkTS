@@ -35,7 +35,7 @@ export struct Sidebar {
   };
   onCreate: () => void = () => {
   };
-  onSelectBank: (bank: Bank, rect: RectVp) => void = () => {
+  onSelectBank: (bank: Bank, rect: RectVp, nameRect: RectVp) => void = () => {
   };
   onManageBank: (bank: Bank, pressX: number, rowTop: number, rowBottom: number) => void = () => {
   };
@@ -92,8 +92,8 @@ export struct Sidebar {
             hitsDone: this.hitsDone,
             banksOpen: this.banksOpen,
             favsOpen: this.favsOpen,
-            onSelectBank: (bank: Bank, rect: RectVp) => {
-              this.onSelectBank(bank, rect);
+            onSelectBank: (bank: Bank, rect: RectVp, nameRect: RectVp) => {
+              this.onSelectBank(bank, rect, nameRect);
             },
             onManageBank: (bank: Bank, pressX: number, rowTop: number, rowBottom: number) => {
               this.onManageBank(bank, pressX, rowTop, rowBottom);

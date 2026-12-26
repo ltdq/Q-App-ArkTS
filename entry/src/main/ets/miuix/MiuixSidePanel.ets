@@ -62,7 +62,7 @@ export struct MiuixSidePanel {
     .width(this.panelWidth)
     .height(this.currentHeight())
     .backgroundColor(MiuixColors.barFill)
-    .backdropBlur(30)
+    .backdropBlur(MiuixGlass.materialBlurPuredThin)
     .borderRadius(this.panelRadius)
     .border({ width: MiuixGlass.strokeWidth, color: miuixGlassStroke() })
     .shadow(miuixShadow(MiuixGlass.regular))

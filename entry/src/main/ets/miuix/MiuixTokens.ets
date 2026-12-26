@@ -249,6 +249,9 @@ export class MiuixSizes {
   static readonly searchFieldInsideVertical: number = 11;
   static readonly baseButtonInsideHorizontal: number = 16;
   static readonly baseButtonInsideVertical: number = 13;
+  static readonly textFieldFocusBorderWidth: number = 2;
+  static readonly searchFieldIconSize: number = 20;
+  static readonly searchFieldClearButtonSize: number = 36;
 }
 
 // Q&A 应用布局间距 token（vp）。
@@ -286,6 +289,12 @@ export class MiuixGlass {
   static readonly strokeLightShadowAlpha: number = 0.1;
   static readonly strokeDarkHighlightAlpha: number = 0.4;
   static readonly strokeDarkShadowAlpha: number = 0.1;
+  // 上游 GlassMaterials: PuredThinGlass(20) / ActionBarMask(40 浅, 60 深) / PopupViewGlass & DialogGlass(60)。
+  static readonly materialBlurPuredThin: number = 20;
+  static readonly materialBlurActionBarLight: number = 40;
+  static readonly materialBlurActionBarDark: number = 60;
+  static readonly materialBlurPopup: number = 60;
+  static readonly materialBlurDialog: number = 60;
   static readonly low: MiuixShadow = new MiuixShadow(0.05, 0, 0, 44);
   static readonly regular: MiuixShadow = new MiuixShadow(0.05, 0, 2, 64);
   static readonly float: MiuixShadow = new MiuixShadow(0.05, 0, 0, 24);
@@ -310,6 +319,7 @@ export class MiuixDurations {
   static readonly sheet: number = 230;
   static readonly sheetAnswered: number = 310;
   static readonly sectionChevron: number = 220;
+  static readonly popupMorphBlur: number = 200;
 }
 
 export class MiuixDelays {
@@ -319,6 +329,8 @@ export class MiuixDelays {
 
 export class MiuixSprings {
   static readonly page: MiuixSpring = new MiuixSpring(0.24, 0.95);
+  static readonly question: MiuixSpring = new MiuixSpring(0.31, 0.95);
+  static readonly shared: MiuixSpring = new MiuixSpring(0.29, 0.94);
   static readonly sidePanel: MiuixSpring = new MiuixSpring(0.3, 1);
   static readonly navigation: MiuixSpring = new MiuixSpring(0.24, 0.8);
   static readonly navigationLeading: MiuixSpring = new MiuixSpring(0.22, 0.7);
@@ -330,19 +342,6 @@ export class MiuixSprings {
 }
 
 
-// miuix-nav MiuixDefault 转场参数（上游 NavTransitions.kt / NavMotion.kt）：进入页整宽滑入，
-// 被覆盖页向相反方向视差 1/4 宽并轻微降低透明度；程序化转场约 500ms，spring .8/.95。
-export class MiuixNavTokens {
-  static readonly programmaticDuration: number = 500;
-  static readonly springResponse: number = 0.8;
-  static readonly springDamping: number = 0.95;
-  static readonly enterWidthRatio: number = 1.0;
-  static readonly coveredParallaxRatio: number = 0.25;
-  static readonly coveredAlphaFalloff: number = 0.1;
-  static readonly expansionInitialScale: number = 0.85;
-  static readonly expansionCornerRadius: number = 28;
-  static readonly opaqueDepth: number = 1;
-}
 
 export class MiuixAppTokens {
   static readonly displayName: string = 'Q&A';

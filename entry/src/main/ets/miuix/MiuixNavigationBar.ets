@@ -71,7 +71,7 @@ export struct MiuixNavigationBar {
     })
     .alignItems(VerticalAlign.Center)
     .backgroundColor(MiuixColors.barFill)
-    .backdropBlur(24)
+    .backdropBlur(MiuixGlass.materialBlurPuredThin)
     .borderRadius(MiuixShape.navigationBar)
     .border({ width: MiuixGlass.strokeWidth, color: MiuixColors.glassStroke })
     .shadow(miuixShadow(MiuixGlass.float))

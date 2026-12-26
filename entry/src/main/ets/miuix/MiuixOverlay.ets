@@ -78,7 +78,7 @@ export struct MiuixDialog {
         right: MiuixSpacing.dialogHorizontal
       })
       .backgroundColor(MiuixColors.dialogFill)
-      .backdropBlur(40)
+      .backdropBlur(MiuixGlass.materialBlurDialog)
       .borderRadius(MiuixShape.dialog)
       .border({ width: 1, color: miuixGlassHighlight() })
       .shadow(miuixShadow(MiuixGlass.sheet))
@@ -100,25 +100,90 @@ export struct MiuixSheet {
   @Prop sheetHeight: number = 0;
   @Prop sheetWidth: number = 0;
   @Prop bottomInset: number = 0;
+  // true 时内容区不再整体避让 bottomInset，由内部滚动容器用 contentEndOffset 自行留白，让面板内容伸到导航条下方。
+  @Prop contentUnderBottomInset: boolean = false;
   @Prop nodeId: string = '';
+  // 关闭动画：父级置 closing=true，Sheet 用 directoryClose 弹簧下滑/遮罩淡出，结束后回调 onClosed 再卸载。
+  @Prop @Watch('onClosingChange') closing: boolean = false;
   onClose: () => void = () => {
+  };
+  onClosed: () => void = () => {
   };
   @BuilderParam content: () => void = this.empty;
   @State private anim: number = 0;
+  private closeStarted: boolean = false;
+  private closeNotified: boolean = false;
+  private closeFallback: number = -1;
 
   @Builder
   empty() {
   }
 
   aboutToAppear(): void {
+    this.closeStarted = false;
+    this.closeNotified = false;
+    if (this.closing) {
+      this.startClose();
+      return;
+    }
     setTimeout(() => {
+      if (this.closing) {
+        return;
+      }
       this.getUIContext().animateTo({
-        duration: 320,
         curve: miuixCurve(MiuixSprings.directoryOpen)
       }, () => {
         this.anim = 1;
       });
     }, 16);
+  }
+
+  aboutToDisappear(): void {
+    if (this.closeFallback >= 0) {
+      clearTimeout(this.closeFallback);
+      this.closeFallback = -1;
+    }
+  }
+
+  onClosingChange(): void {
+    if (this.closing) {
+      this.startClose();
+    }
+  }
+
+  private notifyClosed(): void {
+    if (this.closeNotified) {
+      return;
+    }
+    this.closeNotified = true;
+    if (this.closeFallback >= 0) {
+      clearTimeout(this.closeFallback);
+      this.closeFallback = -1;
+    }
+    this.onClosed();
+  }
+
+  private startClose(): void {
+    if (this.closeStarted) {
+      return;
+    }
+    this.closeStarted = true;
+    // 与打开/切题相同的弹簧曲线；onFinish 结束再卸载，并用兜底定时器避免极端情况下卡住。
+    this.getUIContext().animateTo({
+      curve: miuixCurve(MiuixSprings.directoryClose),
+      onFinish: () => {
+        this.notifyClosed();
+      }
+    }, () => {
+      this.anim = 0;
+    });
+    this.closeFallback = setTimeout(() => {
+      this.notifyClosed();
+    }, 900);
+  }
+
+  private sheetAnim(): number {
+    return clampNumber(this.anim, 0, 1);
   }
 
   build() {
@@ -127,9 +192,11 @@ export struct MiuixSheet {
         .width('100%')
         .height('100%')
         .backgroundColor(MiuixColors.scrim)
-        .opacity(this.anim)
+        .opacity(this.sheetAnim())
         .onClick(() => {
-          this.onClose();
+          if (!this.closing) {
+            this.onClose();
+          }
         })
       Column() {
         Row()
@@ -153,7 +220,9 @@ export struct MiuixSheet {
               iconSize: 22,
               glass: true,
               onTap: () => {
-                this.onClose();
+                if (!this.closing) {
+                  this.onClose();
+                }
               }
             })
           }
@@ -166,17 +235,18 @@ export struct MiuixSheet {
         }
         .width('100%')
         .layoutWeight(1)
-        .padding({ bottom: this.bottomInset })
+        .padding({ bottom: this.contentUnderBottomInset ? 0 : this.bottomInset })
       }
       .width(this.sheetWidth > 0 ? this.sheetWidth : '100%')
       .height(this.sheetHeight)
       .backgroundColor(MiuixColors.sheetFill)
-      .backdropBlur(40)
+      .backdropBlur(MiuixGlass.materialBlurDialog)
       .borderRadius({ topLeft: MiuixShape.bottomSheet, topRight: MiuixShape.bottomSheet })
       .border({ width: { top: 1 }, color: miuixGlassHighlight() })
       .shadow(miuixShadow(MiuixGlass.sheet))
       .clip(true)
-      .translate({ y: (1 - this.anim) * this.sheetHeight })
+      .translate({ y: (1 - this.sheetAnim()) * this.sheetHeight })
+      .hitTestBehavior(this.closing ? HitTestMode.None : HitTestMode.Default)
       .id(this.nodeId)
     }
     .width('100%')
@@ -267,7 +337,7 @@ export struct MiuixPopup {
         bottom: MiuixSizes.popupContentPaddingVertical
       })
       .backgroundColor(MiuixColors.barFill)
-      .backdropBlur(40)
+      .backdropBlur(MiuixGlass.materialBlurPopup)
       .borderRadius(MiuixShape.popup)
       .border({ width: 1, color: miuixGlassHighlight() })
       .shadow(miuixShadow(MiuixGlass.regular))

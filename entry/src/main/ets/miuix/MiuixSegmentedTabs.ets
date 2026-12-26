@@ -32,7 +32,8 @@ export struct MiuixSegmentedTabs {
         .borderRadius(MiuixShape.pill)
         .border({ width: MiuixGlass.strokeWidth, color: miuixGlassStroke() })
         .shadow(miuixShadow(MiuixGlass.low))
-      Stack({ alignContent: Alignment.Start }) {
+      // 必须 TopStart：Alignment.Start 是垂直居中，再叠加 y 偏移会把指示胶囊压到下边缘。
+      Stack({ alignContent: Alignment.TopStart }) {
         if (this.trackWidth > 0) {
           Row()
             .width(this.indicatorWidth())

@@ -283,7 +283,10 @@
     "searchFieldInsideHorizontal": 12,
     "searchFieldInsideVertical": 11,
     "baseButtonInsideHorizontal": 16,
-    "baseButtonInsideVertical": 13
+    "baseButtonInsideVertical": 13,
+    "textFieldFocusBorderWidth": 2,
+    "searchFieldIconSize": 20,
+    "searchFieldClearButtonSize": 36
   },
   "spacing": {
     "pageHorizontal": 12,
@@ -364,7 +367,12 @@
     "glassHighlightLight": "#99FFFFFF",
     "glassHighlightDark": "#66FFFFFF",
     "pressLight": "#0D000000",
-    "pressDark": "#1FFFFFFF"
+    "pressDark": "#1FFFFFFF",
+    "materialBlurPuredThin": 20,
+    "materialBlurActionBarLight": 40,
+    "materialBlurActionBarDark": 60,
+    "materialBlurPopup": 60,
+    "materialBlurDialog": 60
   },
   "motion": {
     "duration": {
@@ -374,7 +382,8 @@
       "standard": 210,
       "sheet": 230,
       "sheetAnswered": 310,
-      "sectionChevron": 220
+      "sectionChevron": 220,
+      "popupMorphBlur": 200
     },
     "delay": {
       "swapFadeIn": 110,
@@ -387,6 +396,14 @@
       "page": {
         "response": 0.24,
         "damping": 0.95
+      },
+      "question": {
+        "response": 0.31,
+        "damping": 0.95
+      },
+      "shared": {
+        "response": 0.29,
+        "damping": 0.94
       },
       "sidePanel": {
         "response": 0.3,
@@ -459,16 +476,5 @@
     "errorHex": "#FFE94634",
     "iconForeground": "#57F4C1",
     "iconInk": "#1F08B7"
-  },
-  "miuixNav": {
-    "programmaticDuration": 500,
-    "springResponse": 0.8,
-    "springDamping": 0.95,
-    "enterWidthRatio": 1.0,
-    "coveredParallaxRatio": 0.25,
-    "coveredAlphaFalloff": 0.1,
-    "expansionInitialScale": 0.85,
-    "expansionCornerRadius": 28,
-    "opaqueDepth": 1
   }
 }

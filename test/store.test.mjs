@@ -41,7 +41,7 @@ function observe(model) {
   return { states, messages, stopStates, stopMessages };
 }
 
-const sample = readFileSync(resolve('test/fixtures/computer-organization.json'), 'utf8');
+const sample = readFileSync(resolve('../examples/计算机组成原理.json'), 'utf8');
 const sampleQuestions = QuestionFile.read(sample);
 
 function question(stem, correctIndex = 0) {

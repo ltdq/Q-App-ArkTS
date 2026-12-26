@@ -45,7 +45,7 @@ function open(path) {
   return new Library(new NodeSqlDatabase(path));
 }
 
-const sample = readFileSync(resolve('test/fixtures/computer-organization.json'), 'utf8');
+const sample = readFileSync(resolve('../examples/计算机组成原理.json'), 'utf8');
 
 async function assertRowCounts(path, expected) {
   const database = new NodeSqlDatabase(path);

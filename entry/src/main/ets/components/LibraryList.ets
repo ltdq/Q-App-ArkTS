@@ -21,7 +21,9 @@ export struct LibraryList {
   @Prop extraBottom: number = 0;
   @Prop hideBankId: string = '';
   @Prop hideHitId: string = '';
-  onSelectBank: (bank: Bank, rect: RectVp) => void = () => {
+  onSelectBank: (bank: Bank, rect: RectVp, nameRect: RectVp) => void = () => {
+  };
+  onActiveRowRect: (bankId: string, rect: RectVp) => void = () => {
   };
   onManageBank: (bank: Bank, pressX: number, rowTop: number, rowBottom: number) => void = () => {
   };
@@ -150,8 +152,15 @@ export struct LibraryList {
       bank: bank,
       active: bank.id === this.activeBankId(),
       hideName: bank.id === this.hideBankId,
-      onSelect: (rect: RectVp) => {
-        this.onSelectBank(bank, rect);
+      onRowRect: (rect: RectVp) => {
+      },
+      onNameRect: (rect: RectVp) => {
+        if (bank.id === this.activeBankId()) {
+          this.onActiveRowRect(bank.id, rect);
+        }
+      },
+      onSelect: (rect: RectVp, nameRect: RectVp) => {
+        this.onSelectBank(bank, rect, nameRect);
       },
       onManage: (pressX: number, rowTop: number, rowBottom: number) => {
         this.onManageBank(bank, pressX, rowTop, rowBottom);
