@@ -1,0 +1,15 @@
+# 构建产物与本地工具缓存（不提交）
+/build
+/.hvigor
+/oh_modules
+/local.properties
+/.idea
+/.test-build
+**/build
+**/oh_modules
+**/.preview
+**/.cxx
+*.hap
+*.hsp
+*.har
+*.app
