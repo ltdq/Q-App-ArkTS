@@ -1,14 +1,19 @@
 import {
   MiuixCanvasEnv,
+  MiuixCornerRadii,
   MiuixInputSpec,
   MiuixLayoutEnv,
   MiuixPointerSession,
+  MiuixRect,
   MiuixSceneNode
 } from './MiuixCanvasCore';
 import { MiuixCanvasColorScheme } from './MiuixCanvasColors';
 import { MiuixColumn, MiuixRow, MiuixSpacer, MiuixText } from './MiuixNodes';
 import { MiuixButton, MiuixButtonRole } from './MiuixComponents';
-import { MiuixShape, MiuixSizes, MiuixTypography } from '../MiuixTokens';
+import { handBlurImageData } from './MiuixBlur';
+import { roundRectPath } from './MiuixDraw';
+import { MiuixGlass, MiuixShape, MiuixSizes, MiuixTypography } from '../MiuixTokens';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 
 export interface MiuixDialogProps {
   colors: MiuixCanvasColorScheme;
@@ -16,6 +21,11 @@ export interface MiuixDialogProps {
   summary?: string;
   children: MiuixSceneNode[];
   onDismiss?: (() => void) | null;
+  // 底层页面内容的修订键（由调用方维护）；传入后启用自绘玻璃卡片的模糊/位图缓存，缺省则每帧离屏重算。
+  cacheKey?: string;
+  baseBlur?: number;
+  downsample?: number;
+  debugLog?: boolean;
 }
 
 // 模态对话框：scrim + 居中卡片；内容（TextField/按钮等）仍走自绘节点与现有输入桥。
@@ -66,8 +76,7 @@ export class MiuixDialogNode extends MiuixSceneNode {
       paddingLeft: 24,
       paddingRight: 24,
       gap: 0,
-      // 暂用不透明 surfaceContainerHigh 代替半透明 dialogFill：在接入自绘玻璃对话框前避免底层内容透出。
-      backgroundColor: props.colors.surfaceContainerHigh,
+      // 背景由 DialogNode 的玻璃模糊 + dialogFill 着色提供；卡片本身只负责圆角裁剪、边框与内容。
       cornerRadius: MiuixShape.dialog,
       borderColor: props.colors.glassHighlight,
       borderWidth: 1,
@@ -91,15 +100,82 @@ export class MiuixDialogNode extends MiuixSceneNode {
 
   paint(env: MiuixCanvasEnv): void {
     const ctx = env.ctx;
+    const corners: MiuixCornerRadii = {
+      topLeft: MiuixShape.dialog,
+      topRight: MiuixShape.dialog,
+      bottomRight: MiuixShape.dialog,
+      bottomLeft: MiuixShape.dialog
+    };
+    const cardRect = new MiuixRect(this.card.x, this.card.y, this.card.width, this.card.height);
+    const fullKey = this.glassCacheKey(env);
+    let bitmap: ImageBitmap | null = fullKey !== null ? env.backdrop.cacheGetBitmap(fullKey) : null;
+    const hit = bitmap !== null;
+    if (bitmap === null) {
+      const start = Date.now();
+      const ds = Math.max(1, Math.round(this.props.downsample ?? 8));
+      // 必须先在 scrim 之前回读页面像素，才能得到底层内容的模糊效果。
+      const image = env.backdrop.capture(cardRect, ds);
+      if (image !== null) {
+        const factor = image.width / Math.max(1, cardRect.width * env.viewport.density);
+        const sigma = (this.props.baseBlur ?? MiuixGlass.materialBlurDialog) * env.viewport.density * factor;
+        const blurStart = Date.now();
+        const blurred = handBlurImageData(image, sigma, 2);
+        const lowBitmap = env.backdrop.toBitmap(blurred);
+        if (lowBitmap !== null) {
+          bitmap = env.backdrop.toFullResBitmap(lowBitmap, cardRect, corners);
+          if (bitmap !== null && fullKey !== null) {
+            env.backdrop.cachePutBitmap(fullKey, bitmap);
+          }
+        }
+        const blurDone = Date.now();
+        if (this.props.debugLog === true) {
+          hilog.info(0x0000, 'MiuixDialog', 'capture=' + (blurStart - start).toString() +
+            'ms blur=' + (blurDone - blurStart).toString() + 'ms sigma=' + sigma.toFixed(1) +
+            ' image=' + image.width.toString() + 'x' + image.height.toString() + ' cached=false');
+        }
+      }
+    }
+    const compositeStart = Date.now();
     ctx.save();
     ctx.fillStyle = env.colors.scrim;
     ctx.fillRect(0, 0, env.viewport.width, env.viewport.height);
     ctx.restore();
+    if (bitmap !== null) {
+      env.backdrop.compositeMaskedBitmap(bitmap, cardRect);
+    }
+    // 玻璃着色（dialogFill 半透明填充）覆盖在模糊底图上。
+    ctx.save();
+    roundRectPath(ctx, cardRect.x, cardRect.y, cardRect.width, cardRect.height, corners);
+    ctx.fillStyle = env.colors.dialogFill;
+    ctx.fill();
+    ctx.restore();
     this.card.paint(env);
+    if (this.props.debugLog === true && hit) {
+      hilog.info(0x0000, 'MiuixDialog', 'glass cache hit composite=' + (Date.now() - compositeStart).toString() + 'ms');
+    }
+  }
+
+  private glassCacheKey(env: MiuixCanvasEnv): string | null {
+    const pageKey = this.props.cacheKey;
+    if (pageKey === undefined || pageKey.length === 0) {
+      return null;
+    }
+    const c = this.card;
+    return pageKey + '|dialog|' + env.viewport.width.toFixed(2) + 'x' + env.viewport.height.toFixed(2) + '|' +
+      c.x.toFixed(2) + ',' + c.y.toFixed(2) + ',' + c.width.toFixed(2) + ',' + c.height.toFixed(2) + '|' +
+      (this.props.baseBlur ?? MiuixGlass.materialBlurDialog).toString() + '|' +
+      (this.props.downsample ?? 8).toString() + '|' + (env.viewport.dark ? 'd' : 'l');
   }
 
   isDirectSafe(env: MiuixCanvasEnv): boolean {
-    return this.card.isDirectSafe(env);
+    if (!this.card.isDirectSafe(env)) {
+      return false;
+    }
+    const key = this.glassCacheKey(env);
+    if (key === null) {
+      return false;
+    }
+    return env.backdrop.cacheGetBitmap(key) !== null;
   }
 
   collectInputs(out: MiuixInputSpec[]): void {

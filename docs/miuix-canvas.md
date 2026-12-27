@@ -26,7 +26,7 @@ miuix/canvas/
   MiuixNodes.ets          声明式节点：Column/Row/Text/Spacer/Draw/Stack 与布局/命中
   MiuixGlyphs.ets         自绘图标：24×24 单位网格的 Search/Close/Grid/Bookmark/Check 等 18 个 glyph
   MiuixComponents.ets     自绘基础组件：Surface/Card/Icon/IconButton/Divider/RadioButton/Checkbox/Button/TextButton/TextField/SearchField/TopAppBar/SegmentedTabs
-  MiuixDialog.ets         模态对话框（scrim + 居中卡片）与 DialogButtons
+  MiuixDialog.ets         手绘玻璃对话框（scrim + 模糊/缓存卡片）与 DialogButtons
   MiuixScroll.ets         通用纵向滚动容器（拖动会话 + 圆角裁剪 + 可补齐视口底部高度）
   MiuixGlassSheet.ets     手绘 Glass BottomSheet（玻璃底 + Header 渐进模糊）
   MiuixBlur.ets           手绘模糊：可分离盒式模糊、降采样、多级渐进模糊、alpha 淡出
@@ -44,7 +44,7 @@ pages/MiuixLab.ets + entryability/MiuixLabAbility.ets  独立实验入口
 - **Sheet 列表滚动**：`MiuixGlassSheet` 在 Header 下方、Sheet 底边以上的区域捕获纵向拖动，回传 `onScroll(offset)`；拖动超过 5vp 阈值才算滚动，未移动则把 Up 当作内容点击。滚动范围由 Header 高度 + 内容高度 - Sheet 高度限制；内容在 Sheet 圆角路径内裁剪，因此行会滑入 Header 下方。当前未做惯性滑动，滚动入口仍是 GlassSheet 内部逻辑（尚未抽出通用 ScrollNode）。
 - **通用滚动**：`MiuixScroll` 接收 `content`、`scrollOffset` 与回调；`height` 缺省时补齐到视口底部，可供页面级列表使用。`MiuixScroll` 捕获纵向拖动、超过 5vp 才滚动、松手回传 `onScrollEnd`，并在自身范围内裁剪内容；未移动的 Up 通过 `content.tapAt` 继续派发子项点击。
 - **题库/收藏页实验场景**：`components/MiuixLibraryLabScene.ets` + `pages/MiuixLibraryLab.ets` + `MiuixLibraryLabAbility`，由 `MiuixSearchField`、`MiuixSegmentedTabs`、`MiuixTextButton`、`MiuixCard`、`MiuixIcon`、`MiuixScroll`、`MiuixDialog`、`MiuixDialogButtons`、`MiuixTextField` 组成；演示 15 个题库与 5 个题单，支持搜索过滤、题库/收藏切换、点选当前项、滚动、导入 JSON/新建题单对话框。指明后续接入真实 Q-App 数据与 `Index` 的路径。
-- **模态对话框**：`MiuixDialog` 画全屏 scrim 与居中卡片，卡片内容仍是节点树（`MiuixTextField` + `MiuixDialogButtons`）。模态打开时 `MiuixScaffold.collectInputs` 只收集 overlay 内的输入框，避免底层搜索框继续生成原生输入覆盖层/抢焦点；点击卡片外触发 `onDismiss`，点击卡片内继续派发给按钮。当前卡片用不透明 `surfaceContainerHigh` 而非 `dialogFill`（自绘玻璃对话框尚未实现），无进出场动画。
+- **玻璃对话框**：`MiuixDialog` 画全屏 scrim 与居中卡片；卡片背景不再是纯色，而是绘制前先回读页面卡片区域像素，按 `materialBlurDialog`（60vp）做手绘盒式模糊，再按圆角裁成全分辨率 `ImageBitmap` 缓存，最后叠 scrim + 缓存底图 + `dialogFill` 着色 + 内容。缓存 key 包含调用方传入的页面修订键、卡片几何、视口/深浅色/模糊参数；首次打开或几何变化时回退离屏计算，命中后恢复直写。模态打开时 `MiuixScaffold.collectInputs` 只收集 overlay 内的输入框，避免底层搜索框继续生成原生输入覆盖层/抢焦点；点击卡片外触发 `onDismiss`，点击卡片内继续派发给按钮。无进出场动画。
 - **圆角路径修复**：`MiuixDraw.roundRectPath` 与 `MiuixCanvasCore.buildRoundRectPath` 现在把每个圆角夹到 `min(width,height)/2`。此前 `MiuixShape.pill=999` 用在带裁剪的 `SegmentedTabs` 上，`arcTo` 会生成超大错误路径（出现巨大阴影/交叉线，并遮住搜索框）。修复后分段胶囊与滚动内容均正常。
 - **组件层**：`MiuixSurface` 默认消费 `cardFill`/`MiuixShape.card`/`glassStroke`；`MiuixCard` 在 Surface 上补卡片内边距；`MiuixIcon`/`MiuixIconButton` 在手绘 glyph 上提供尺寸/命中；`MiuixRadioButton`、`MiuixCheckbox`、`MiuixDivider`、`MiuixButton`/`MiuixTextButton`、`MiuixSearchField`、`MiuixTopAppBar`、`MiuixSegmentedTabs` 均基于同一节点树与调色板。需要背景色的容器在构建时显式传 `colors`（当前 Scene 构建在布局之前，尚无 CompositionLocal 式主题注入）；图标/单选/搜索框在绘制时从 `env.colors` 取主题色。
 - **输入法桥**：场景节点可声明输入区域（`MiuixInputArea`），布局后由 `collectInputs` 把矩形与状态收集给宿主；宿主在 Canvas 上方按相同 vp 坐标叠一个 `opacity(0)` 的原生 `TextInput` 承接聚焦、IME、键盘与提交，自绘节点仍负责文字/边框/占位符的全部视觉。输入回调回到页面 `@State`，再经 `sceneVersion` 重绘。原生输入框关闭/移出时隐藏键盘；选择、光标与无障碍语义尚未由自绘层接管。
@@ -70,17 +70,18 @@ pages/MiuixLab.ets + entryability/MiuixLabAbility.ets  独立实验入口
   - 再次打开（全分辨率蒙版位图命中）：base 合成≈21ms、header 合成≈5ms；整帧 render≈80ms（旧离屏路径）。
   - **直写快路径**：适用范围为所有玻璃层缓存命中且无像素回读的帧。实测首次打开仍是离屏路径≈375ms（同时生成缓存）；关闭 Sheet 后直写≈**3ms**；再次打开 Sheet 直写≈**10ms**（base/header 缓存合成日志 0ms）；画面与离屏路径一致。
   - 输入框聚焦后继续输入（Header 修订键固定、缓存命中）每键重绘为直写 2–4ms；聚焦与失焦各触发一次 Header 带按新内容重算（离屏≈130–150ms）。
+  - 玻璃对话框：首次打开整帧≈92ms（卡片区域 capture≈6ms、blur≈41ms、全分辨率位图构建与离屏整帧）；缓存命中后重开/聚焦/输入输入框为直写，整帧≈6–11ms，`MiuixDialog` 缓存合成≈0–1ms。
   - 列表滚动期间热帧直写 11–15ms/帧；每次拖动结束到 Header 渐进带重新算完约 150–165ms（离屏一次）。初次冷启动/离屏渲染耗时受模拟器负载影响，近期一次达到≈730ms，仍需预热与进一步降首帧。
   - 当前缓存分层：低分辨率模糊 `ImageData` → 低分辨率 `ImageBitmap` → 按圆角裁切的全分辨率蒙版 `ImageBitmap`；全分辨率位图合成时 1:1 绘制、不再缩放/裁剪。缓存 key 由调用方（`cacheKey`）保证底层场景、几何、深浅色、参数不变。
   - 剩余瓶颈：首次打开仍≈375ms–730ms（含低分辨率模糊、全分辨率蒙版构建；直写前必须有缓存）；拖动期间 Header 渐进带保持拖动开始时的缓存，松手才重算（为保持热帧直写），因此还没有随滚动实时虚化的增量算法；尚无通用滚动容器/惯性。下一步：预热玻璃底与 Header 缓存；把 Header 渐进带改为按滚动增量/分块采样，使滚动期间也能实时虚化并避免离屏整帧；建立自动回归断言与阈值。
-  - 搜索输入已通过 ArkUI IME 桥可用，目录可在 GlassSheet 内拖动滚动，题库/收藏实验页可滚动；对话框内的 `TextField` 聚焦/输入/禁用按钮/遮罩关闭已实机验证。尚无自绘玻璃对话框、惯性/回弹、长按菜单、自绘光标/选区与无障碍语义。
+  - 搜索输入已通过 ArkUI IME 桥可用，目录可在 GlassSheet 内拖动滚动，题库/收藏实验页可滚动；对话框内的 `TextField` 聚焦/输入/禁用按钮/遮罩关闭已实机验证，卡片具备手绘模糊底。尚无惯性/回弹、长按菜单、自绘光标/选区与无障碍语义。
 - 已确认只手绘实现，不调用系统模糊/材质/滤镜；代码里出现这些 API 只在注释中（说明禁用）。
 - 复现方法见 `ArkTS/README.md` 的「纯 ArkTS 自绘 Miuix（开发中）」。
 
 ## 4. 下一阶段（按顺序）
 
 1. 页面迁移：把题库/收藏实验页接入真实 `banks/hits/query/tab` 数据与 `Index` 手机/侧栏路径，补搜索结果行、菜单/导入/创建的真实业务动作；随后迁移学习页与弹层。
-2. 真实组件补全：长按会话 + 菜单/Popup、自绘玻璃 Dialog/Sheet、导航栏/侧栏；补齐 Checkbox 实机走查、按压反馈、自绘光标/选区与无障碍语义。
+2. 真实组件补全：长按会话 + 菜单/Popup、导航栏/侧栏、真实 Sheet/Dialog 进出场动画；补齐 Checkbox 实机走查、按压反馈、自绘光标/选区与无障碍语义。
 3. 性能收尾：预热玻璃缓存、滚动时仅重算 Header 带、减少首帧 375ms；建立帧耗时回归断言与阈值（直写已落地）。
 3. 组件迁移：`Surface`、`Card`、`Button`、`TextField`、`NavigationBar`、`Sheet`、`Popup`、侧栏等逐一改为自绘节点，并保留 ArkUI 文本输入/IME 与语义桥。
 4. Q&A 页面迁移：学习页/题库/目录/收藏/侧栏/宽屏逐页替换；旧 `miuix/` 作为对照保留到功能对齐。

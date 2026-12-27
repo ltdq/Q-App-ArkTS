@@ -322,11 +322,15 @@ export function buildMiuixLibraryLabScene(viewport: MiuixViewport, state: MiuixL
         })
       ]
     });
+    const pageKey = 'library-lab|' + state.tab.toString() + '|' + state.query + '|' +
+      state.selectedId + '|' + state.scrollOffset.toFixed(1);
     overlay = MiuixDialog({
       colors: colors,
       title: isImport ? '导入题库' : '新建题单',
       children: [body],
-      onDismiss: callbacks.onDialogCancel
+      onDismiss: callbacks.onDialogCancel,
+      cacheKey: pageKey,
+      debugLog: true
     });
   }
   return MiuixScaffold({
