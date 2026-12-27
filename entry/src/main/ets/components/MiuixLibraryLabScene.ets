@@ -22,32 +22,6 @@ import { MiuixScroll } from '../miuix/canvas/MiuixScroll';
 import { Bank } from '../model/Models';
 import { MiuixSpacing, MiuixTypography } from '../miuix/MiuixTokens';
 
-const DEMO_BANKS: Bank[] = [
-  new Bank('bank-1', '计算机组成原理', 128, false),
-  new Bank('bank-2', '操作系统', 86, false),
-  new Bank('bank-3', '数据结构', 142, false),
-  new Bank('bank-4', '计算机网络', 64, false),
-  new Bank('bank-5', '数据库系统', 53, false),
-  new Bank('bank-6', '软件工程', 47, false),
-  new Bank('bank-7', '离散数学', 91, false),
-  new Bank('bank-8', '编译原理', 38, false),
-  new Bank('bank-9', '计算机体系结构', 75, false),
-  new Bank('bank-10', '数字逻辑', 69, false),
-  new Bank('bank-11', '计算机图形学', 34, false),
-  new Bank('bank-12', '人工智能导论', 58, false),
-  new Bank('bank-13', '信息安全', 45, false),
-  new Bank('bank-14', '算法设计与分析', 72, false),
-  new Bank('bank-15', '程序设计基础', 110, false)
-];
-
-const DEMO_LISTS: Bank[] = [
-  new Bank('list-1', '期末冲刺题单', 42, true),
-  new Bank('list-2', '错题回顾', 17, true),
-  new Bank('list-3', '每日一练', 30, true),
-  new Bank('list-4', '高频考点', 24, true),
-  new Bank('list-5', '考前必刷', 56, true)
-];
-
 export interface MiuixLibraryLabState {
   tab: number;
   query: string;
@@ -61,6 +35,14 @@ export interface MiuixLibraryLabState {
   menuX: number;
   menuY: number;
   barRevision: number;
+  // 真实 StudyModel 数据与加载状态。
+  banks: Bank[];
+  loaded: boolean;
+  loadError: string;
+  dataRevision: number;
+  // 重命名/移除对话框展示信息。
+  dialogBankName: string;
+  dialogBankIsList: boolean;
 }
 
 export interface MiuixLibraryLabCallbacks {
@@ -79,7 +61,8 @@ export interface MiuixLibraryLabCallbacks {
   onDialogFocus: () => void;
   onDialogBlur: () => void;
   onLongPress: (id: string, px: number, py: number) => void;
-  onMenuSelect: (id: string) => void;
+  onMenuRename: (id: string) => void;
+  onMenuRemove: (id: string) => void;
   onMenuDismiss: () => void;
 }
 
@@ -148,15 +131,25 @@ function buildBankCard(colors: MiuixCanvasColorScheme, bank: Bank, active: boole
 function buildBankRows(colors: MiuixCanvasColorScheme, state: MiuixLibraryLabState,
   callbacks: MiuixLibraryLabCallbacks): MiuixSceneNode[] {
   const rows: MiuixSceneNode[] = [];
-  for (let i = 0; i < DEMO_BANKS.length; i++) {
-    const bank = DEMO_BANKS[i];
-    if (!matchesQuery(bank.name, state.query)) {
+  for (let i = 0; i < state.banks.length; i++) {
+    const bank = state.banks[i];
+    if (bank.isList || !matchesQuery(bank.name, state.query)) {
       continue;
     }
-    const active = state.tab === 0 && state.selectedId === bank.id;
+    const active = state.selectedId === bank.id;
     rows.push(buildBankCard(colors, bank, active, false, callbacks));
   }
   if (rows.length === 0) {
+    let empty = '还没有题库';
+    if (!state.loaded) {
+      empty = '正在加载题库…';
+    } else if (state.loadError.length > 0) {
+      empty = '题库加载失败：' + state.loadError;
+    } else if (state.query.trim().length > 0) {
+      empty = '没找到相关题库';
+    } else {
+      empty = '还没有题库，点击右下角 + 导入 JSON';
+    }
     rows.push(MiuixCard({
       colors: colors,
       paddingTop: 20,
@@ -166,11 +159,12 @@ function buildBankRows(colors: MiuixCanvasColorScheme, state: MiuixLibraryLabSta
       gap: 0,
       children: [
         MiuixText({
-          text: '没找到相关题库',
+          text: empty,
           fontSize: MiuixTypography.body1.size,
           fontWeight: 400,
           color: colors.onSurfaceVariantSummary,
-          lineHeight: 22.4
+          lineHeight: 22.4,
+          maxLines: 3
         })
       ]
     }));
@@ -182,13 +176,13 @@ function buildListRows(colors: MiuixCanvasColorScheme, state: MiuixLibraryLabSta
   callbacks: MiuixLibraryLabCallbacks): MiuixSceneNode[] {
   const rows: MiuixSceneNode[] = [];
   let visibleCount = 0;
-  for (let i = 0; i < DEMO_LISTS.length; i++) {
-    const list = DEMO_LISTS[i];
-    if (!matchesQuery(list.name, state.query)) {
+  for (let i = 0; i < state.banks.length; i++) {
+    const list = state.banks[i];
+    if (!list.isList || !matchesQuery(list.name, state.query)) {
       continue;
     }
     visibleCount++;
-    const active = state.tab === 1 && state.selectedId === list.id;
+    const active = state.selectedId === list.id;
     rows.push(buildBankCard(colors, list, active, true, callbacks));
   }
   const header: MiuixSceneNode = MiuixRow({
@@ -220,11 +214,13 @@ function buildListRows(colors: MiuixCanvasColorScheme, state: MiuixLibraryLabSta
       gap: 0,
       children: [
         MiuixText({
-          text: state.query.trim().length > 0 ? '没找到相关收藏' : '还没有题单',
+          text: !state.loaded ? '正在加载题单…' : state.loadError.length > 0 ? '题单加载失败' :
+            state.query.trim().length > 0 ? '没找到相关收藏' : '还没有题单，点击右下角 + 新建题单',
           fontSize: MiuixTypography.body1.size,
           fontWeight: 400,
           color: colors.onSurfaceVariantSummary,
-          lineHeight: 22.4
+          lineHeight: 22.4,
+          maxLines: 3
         })
       ]
     }));
@@ -303,16 +299,25 @@ export function buildMiuixLibraryLabScene(viewport: MiuixViewport, state: MiuixL
     gap: 0,
     children: [searchArea, scroll]
   });
-  const pageKey = 'library-lab|' + state.tab.toString() + '|' + state.query + '|' +
-    state.selectedId + '|' + state.scrollOffset.toFixed(1);
+  const pageKey = 'library-lab|' + state.dataRevision.toString() + '|' + state.tab.toString() + '|' +
+    state.query + '|' + state.selectedId + '|' + state.scrollOffset.toFixed(1) + '|f:' +
+    (state.searchFocused ? '1' : '0');
   let overlay: MiuixSceneNode | undefined = undefined;
   if (state.menuId.length > 0) {
     const items: MiuixMenuItemSpec[] = [
       {
-        label: '设为当前',
-        glyph: MiuixGlyph.Check,
+        label: '重命名',
+        glyph: MiuixGlyph.Rename,
         onTap: (): void => {
-          callbacks.onMenuSelect(state.menuId);
+          callbacks.onMenuRename(state.menuId);
+        }
+      },
+      {
+        label: '移除',
+        glyph: MiuixGlyph.Trash,
+        destructive: true,
+        onTap: (): void => {
+          callbacks.onMenuRemove(state.menuId);
         }
       }
     ];
@@ -327,33 +332,78 @@ export function buildMiuixLibraryLabScene(viewport: MiuixViewport, state: MiuixL
     });
   } else if (state.dialogMode > 0) {
     const isImport = state.dialogMode === 1;
-    const body = MiuixColumn({
-      gap: 16,
-      children: [
-        MiuixTextField({
-          colors: colors,
-          id: 'miuix-library-dialog-name',
-          value: state.dialogName,
-          placeholder: isImport ? '题库名称，留空自动命名' : '题单名称',
-          focused: state.dialogFocused,
-          onChange: callbacks.onDialogNameChange,
-          onFocus: callbacks.onDialogFocus,
-          onBlur: callbacks.onDialogBlur
-        }),
-        MiuixDialogButtons({
-          colors: colors,
-          confirmLabel: isImport ? '导入' : '创建',
-          role: MiuixButtonRole.Primary,
-          confirmEnabled: isImport || state.dialogName.trim().length > 0,
-          cancelLabel: '取消',
-          onCancel: callbacks.onDialogCancel,
-          onConfirm: callbacks.onDialogConfirm
-        })
-      ]
-    });
+    const isNewList = state.dialogMode === 2;
+    const isRename = state.dialogMode === 3;
+    const isRemove = state.dialogMode === 4;
+    const isList = state.dialogBankIsList;
+    let title = '导入题库';
+    let summary = '';
+    let placeholder = '题库名称，留空自动命名';
+    let confirmLabel = '导入';
+    let confirmEnabled = true;
+    if (isNewList) {
+      title = '新建题单';
+      placeholder = '题单名称';
+      confirmLabel = '创建';
+      confirmEnabled = state.dialogName.trim().length > 0;
+    } else if (isRename) {
+      title = isList ? '重命名题单' : '重命名题库';
+      placeholder = isList ? '题单名称' : '题库名称';
+      confirmLabel = '保存';
+      confirmEnabled = state.dialogName.trim().length > 0;
+    } else if (isRemove) {
+      title = '移除「' + state.dialogBankName + '」？';
+      summary = '将移除此' + (isList ? '题单' : '题库') +
+        '和它的学习记录。其他题库或题单中的相同题目会保留。';
+      confirmLabel = '移除';
+      confirmEnabled = true;
+    }
+    let body: MiuixSceneNode;
+    if (isRemove) {
+      body = MiuixColumn({
+        gap: 0,
+        children: [
+          MiuixDialogButtons({
+            colors: colors,
+            confirmLabel: confirmLabel,
+            role: MiuixButtonRole.Destructive,
+            confirmEnabled: true,
+            cancelLabel: '取消',
+            onCancel: callbacks.onDialogCancel,
+            onConfirm: callbacks.onDialogConfirm
+          })
+        ]
+      });
+    } else {
+      body = MiuixColumn({
+        gap: 16,
+        children: [
+          MiuixTextField({
+            colors: colors,
+            id: 'miuix-library-dialog-name',
+            value: state.dialogName,
+            placeholder: placeholder,
+            focused: state.dialogFocused,
+            onChange: callbacks.onDialogNameChange,
+            onFocus: callbacks.onDialogFocus,
+            onBlur: callbacks.onDialogBlur
+          }),
+          MiuixDialogButtons({
+            colors: colors,
+            confirmLabel: confirmLabel,
+            role: MiuixButtonRole.Primary,
+            confirmEnabled: confirmEnabled,
+            cancelLabel: '取消',
+            onCancel: callbacks.onDialogCancel,
+            onConfirm: callbacks.onDialogConfirm
+          })
+        ]
+      });
+    }
     overlay = MiuixDialog({
       colors: colors,
-      title: isImport ? '导入题库' : '新建题单',
+      title: title,
+      summary: summary,
       children: [body],
       onDismiss: callbacks.onDialogCancel,
       cacheKey: pageKey,
