@@ -9,6 +9,8 @@ export type MiuixSceneBuilder = (viewport: MiuixViewport) => MiuixSceneNode;
 @Component
 export struct MiuixCanvasHost {
   sceneBuilder: MiuixSceneBuilder | null = null;
+  // 父组件状态变化时递增；宿主据此用最新 sceneBuilder 重建场景（避免依赖普通函数属性的刷新语义）。
+  @Prop @Watch('onSceneVersionChange') sceneVersion: number = 0;
   private context: CanvasRenderingContext2D = new CanvasRenderingContext2D(
     new RenderingContextSettings(true), LengthMetricsUnit.PX);
   private renderer: MiuixCanvasRenderer = new MiuixCanvasRenderer();
@@ -24,6 +26,10 @@ export struct MiuixCanvasHost {
     } catch (error) {
       return false;
     }
+  }
+
+  onSceneVersionChange(): void {
+    this.renderNow();
   }
 
   private renderNow(): void {
@@ -57,6 +63,20 @@ export struct MiuixCanvasHost {
         this.areaHeight = Number(newValue.height);
         this.areaReady = this.areaWidth > 0 && this.areaHeight > 0;
         this.renderNow();
+      })
+      .onTouch((event: TouchEvent) => {
+        if (event.type !== TouchType.Up) {
+          return;
+        }
+        let touch: TouchObject | null = null;
+        if (event.changedTouches.length > 0) {
+          touch = event.changedTouches[0];
+        } else if (event.touches.length > 0) {
+          touch = event.touches[0];
+        }
+        if (touch !== null) {
+          this.renderer.tap(touch.x, touch.y);
+        }
       })
   }
 }

@@ -8,10 +8,10 @@ Kotlin/Compose 参考版 Q&A 的 HarmonyOS 原生复刻。工程目标 API 26（
 
 > 目标与架构见 [docs/miuix-canvas.md](./docs/miuix-canvas.md)。当前旧 `miuix/`（ArkUI 组件 + 系统材质）仍是 Q-App 默认实现，新引擎在独立实验入口验证，不改变 `EntryAbility`。
 
-- 新目录 `entry/src/main/ets/miuix/canvas/`：`MiuixCanvasCore`（离屏场景渲染 + 像素回读）、`MiuixScene`（MiuixScaffold 槽位脚手架）、`MiuixGlassSheet`（手绘玻璃 BottomSheet）、`MiuixBlur`（纯 ArkTS 可分离盒式模糊/渐进模糊/alpha 淡出）、`MiuixDraw`、`MiuixCanvasHost`；生成器新增 light/dark `MiuixCanvasColors.ets`。
-- 实验页 `pages/MiuixLab.ets` + `MiuixLabAbility`：模拟学习页 + 目录 BottomSheet，含手绘玻璃底与 Header 渐进模糊；**不调用系统 blur/材质/滤镜 API**，也不使用 Canvas `.filter`。
+- 新目录 `entry/src/main/ets/miuix/canvas/`：`MiuixCanvasCore`（离屏场景渲染 + 像素回读 + 像素缓存）、`MiuixScene`（MiuixScaffold 槽位脚手架）、`MiuixNodes`（Column/Row/Text/Spacer/Draw/Stack 声明式布局与命中）、`MiuixGlassSheet`（手绘玻璃 BottomSheet，header/content 节点化）、`MiuixBlur`（纯 ArkTS 可分离盒式模糊/渐进模糊/alpha 淡出）、`MiuixDraw`、`MiuixCanvasHost`（触摸派发/重绘）；生成器新增 light/dark `MiuixCanvasColors.ets`。
+- 实验页 `pages/MiuixLab.ets` + `MiuixLabAbility`：节点化模拟学习页 + 目录 BottomSheet，含手绘玻璃底与 Header 渐进模糊；点击 Sheet 关闭按钮/遮罩关闭、点击顶栏目录图标打开（自绘命中 + `sceneVersion` 重绘）；**不调用系统 blur/材质/滤镜 API**，也不使用 Canvas `.filter`。
 - 启动：构建安装后 `hdc -t 127.0.0.1:5555 shell aa start -a MiuixLabAbility -b org.cy.qna`。
-- 已知：AGSL 级别自定义 shader 在 API 26 的纯 ArkTS 2D 中不存在（`ShaderEffect` 仅固定渐变/图像/合成；自定义片元 shader 需 XComponent + 原生 GLES，非纯 ArkTS；ArkGraphics3D 自定义 GLSL 只用于 3D）。当前手绘切片在模拟器上首次重绘约 0.2–0.3s（可优化的 CPU 盒式模糊），暂未做缓存/滚动增量；布局节点、输入桥与组件迁移仍在进行。
+- 已知：AGSL 级别自定义 shader 在 API 26 的纯 ArkTS 2D 中不存在（`ShaderEffect` 仅固定渐变/图像/合成；自定义片元 shader 需 XComponent + 原生 GLES，非纯 ArkTS；ArkGraphics3D 自定义 GLSL 只用于 3D）。当前手绘切片在模拟器上首次重绘约 0.2–0.3s；已按 key 缓存 Sheet 底/Header 的 `ImageData`，重开时仍需合成（Sheet 底≈104ms、Header≈27ms）。尚无滚动容器/输入法桥，组件与页面迁移仍在进行。
 - 实验截图归档工作区 `captures/arkts/latest/`（`miuix-canvas-lab-*.jpeg`）。
 
 ## 功能总览

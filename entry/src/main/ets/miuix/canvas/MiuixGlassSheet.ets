@@ -2,13 +2,12 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   MiuixCanvasEnv,
   MiuixCornerRadii,
+  MiuixLayoutEnv,
   MiuixRect,
   MiuixSceneNode
 } from './MiuixCanvasCore';
 import { handBlurImageData, handFadeAlphaByVertical, handProgressiveBlurImageData } from './MiuixBlur';
 import { roundRectPath } from './MiuixDraw';
-
-export type MiuixSheetPainter = (env: MiuixCanvasEnv, bounds: MiuixRect) => void;
 
 export interface MiuixGlassSheetProps {
   // 0..1：Sheet 高度占视口高度的比例（Kotlin Miuix 目录 Sheet 为 0.86）。
@@ -27,8 +26,13 @@ export interface MiuixGlassSheetProps {
   progressiveBlur: number;
   // 先降采样再模糊的倍数，降低纯 ArkTS 像素运算量。
   downsample: number;
-  headerPainter: MiuixSheetPainter;
-  contentPainter: MiuixSheetPainter;
+  // Header 与内容节点已按 vp 布局；GlassSheet 负责玻璃底/渐进模糊并把它们画在正确层次。
+  header: MiuixSceneNode;
+  content: MiuixSceneNode;
+  // 手绘结果的缓存键（可选）。只有调用方能保证底层内容未变化时才传；Change in page content must change the key.
+  cacheKey?: string;
+  // 点击 Sheet 外遮罩的回调（可为空；Sheet 打开时始终消费点击，避免穿透到底层页面）。
+  onScrimTap?: (() => void) | null;
   debugLog?: boolean;
 }
 
@@ -36,10 +40,26 @@ export interface MiuixGlassSheetProps {
 // 没有调用 backdropBlur / backgroundBlurStyle / linearGradientBlur / 系统 ImageFilter。
 export class MiuixGlassSheetNode extends MiuixSceneNode {
   private props: MiuixGlassSheetProps;
+  private sheetTop: number = 0;
+  private sheetHeight: number = 0;
 
   constructor(props: MiuixGlassSheetProps) {
     super();
     this.props = props;
+    this.onTap = props.onScrimTap ?? null;
+  }
+
+  layout(env: MiuixLayoutEnv, x: number, y: number, maxWidth: number): number {
+    this.x = 0;
+    this.y = 0;
+    this.width = env.viewport.width;
+    this.height = env.viewport.height;
+    const ratio = Math.min(0.98, Math.max(0.2, this.props.heightRatio));
+    this.sheetHeight = this.height * ratio;
+    this.sheetTop = this.height - this.sheetHeight;
+    this.props.header.layout(env, 0, this.sheetTop, this.width);
+    this.props.content.layout(env, 0, this.sheetTop + this.props.headerHeight - this.props.scrollOffset, this.width);
+    return this.height;
   }
 
   paint(env: MiuixCanvasEnv): void {
@@ -48,9 +68,8 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
     const colors = env.colors;
     const width = viewport.width;
     const height = viewport.height;
-    const ratio = Math.min(0.98, Math.max(0.2, this.props.heightRatio));
-    const sheetHeight = height * ratio;
-    const top = height - sheetHeight;
+    const top = this.sheetTop;
+    const sheetHeight = this.sheetHeight;
     const sheetRect = new MiuixRect(0, top, width, sheetHeight);
     const corners: MiuixCornerRadii = {
       topLeft: this.props.cornerRadius,
@@ -65,23 +84,37 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
     ctx.restore();
 
     const downsample = Math.max(1, Math.round(this.props.downsample));
-    const baseStart = Date.now();
-    const baseImage = env.backdrop.capture(sheetRect, downsample);
-    const captureDone = Date.now();
-    if (baseImage !== null) {
-      const factor = baseImage.width / Math.max(1, sheetRect.width * viewport.density);
-      const sigma = this.props.baseBlur * viewport.density * factor;
-      const blurStart = Date.now();
-      const blurred = handBlurImageData(baseImage, sigma, 2);
-      const blurDone = Date.now();
-      env.backdrop.composite(blurred, sheetRect, corners);
-      if (this.props.debugLog === true) {
-        hilog.info(0x0000, 'MiuixGlass', 'sheet base capture=' + (captureDone - baseStart).toString() +
-          'ms blur=' + (blurDone - blurStart).toString() + 'ms composite=' + (Date.now() - blurDone).toString() +
-          'ms sigma=' + sigma.toFixed(1) + ' image=' + baseImage.width.toString() + 'x' + baseImage.height.toString());
+    const baseKey = this.baseCacheKey(env);
+    const cachedBase = baseKey !== null ? env.backdrop.cacheGet(baseKey) : null;
+    let blurredBase: ImageData | null = cachedBase;
+    if (blurredBase === null) {
+      const baseStart = Date.now();
+      const baseImage = env.backdrop.capture(sheetRect, downsample);
+      const captureDone = Date.now();
+      if (baseImage !== null) {
+        const factor = baseImage.width / Math.max(1, sheetRect.width * viewport.density);
+        const sigma = this.props.baseBlur * viewport.density * factor;
+        const blurStart = Date.now();
+        blurredBase = handBlurImageData(baseImage, sigma, 2);
+        const blurDone = Date.now();
+        if (baseKey !== null) {
+          env.backdrop.cachePut(baseKey, blurredBase);
+        }
+        if (this.props.debugLog === true) {
+          hilog.info(0x0000, 'MiuixGlass', 'sheet base capture=' + (captureDone - baseStart).toString() +
+            'ms blur=' + (blurDone - blurStart).toString() + 'ms cached=false sigma=' + sigma.toFixed(1) +
+            ' image=' + baseImage.width.toString() + 'x' + baseImage.height.toString());
+        }
       }
     }
-    // 玻璃着色（半透明填充）+ 细描边。
+    if (blurredBase !== null) {
+      const compositeStart = Date.now();
+      env.backdrop.composite(blurredBase, sheetRect, corners);
+      if (this.props.debugLog === true && cachedBase !== null) {
+        hilog.info(0x0000, 'MiuixGlass', 'sheet base cache hit composite=' + (Date.now() - compositeStart).toString() + 'ms');
+      }
+    }
+    // 玻璃着色（半透明填充）。
     ctx.save();
     roundRectPath(ctx, sheetRect.x, sheetRect.y, sheetRect.width, sheetRect.height, corners);
     ctx.fillStyle = colors.sheetFill;
@@ -89,40 +122,51 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
     ctx.restore();
 
     // Sheet 内容：在 Header 下方开始；scrollOffset > 0 时顶部内容进入 Header 下方，供渐进模糊采样。
-    const contentRect = new MiuixRect(0, top + this.props.headerHeight - this.props.scrollOffset, width,
-      sheetHeight - this.props.headerHeight + this.props.scrollOffset);
     ctx.save();
     roundRectPath(ctx, sheetRect.x, sheetRect.y, sheetRect.width, sheetRect.height, corners);
     ctx.clip();
-    this.props.contentPainter(env, contentRect);
+    this.props.content.paint(env);
     ctx.restore();
 
     // Header 渐进模糊：回读 Header 带（含内容），自绘渐进模糊后覆盖；Overhang 内的内容逐渐变清晰。
     const bandHeight = Math.min(sheetHeight, this.props.headerHeight + this.props.headerOverhang);
     const bandRect = new MiuixRect(0, top, width, bandHeight);
-    const bandStart = Date.now();
-    const bandImage = env.backdrop.capture(bandRect, downsample);
-    const bandCaptureDone = Date.now();
-    if (bandImage !== null) {
-      const factor = bandImage.width / Math.max(1, bandRect.width * viewport.density);
-      const strong = this.props.progressiveBlur * viewport.density * factor;
-      const progressive = handProgressiveBlurImageData(bandImage, strong, strong * 0.35, 2, 3);
-      const faded = handFadeAlphaByVertical(progressive, 0.6);
-      const bandBlurDone = Date.now();
+    const bandKey = this.headerCacheKey(env);
+    const cachedBand = bandKey !== null ? env.backdrop.cacheGet(bandKey) : null;
+    let faded: ImageData | null = cachedBand;
+    if (faded === null) {
+      const bandStart = Date.now();
+      const bandImage = env.backdrop.capture(bandRect, downsample);
+      const bandCaptureDone = Date.now();
+      if (bandImage !== null) {
+        const factor = bandImage.width / Math.max(1, bandRect.width * viewport.density);
+        const strong = this.props.progressiveBlur * viewport.density * factor;
+        const progressive = handProgressiveBlurImageData(bandImage, strong, strong * 0.35, 2, 3);
+        faded = handFadeAlphaByVertical(progressive, 0.6);
+        const bandBlurDone = Date.now();
+        if (bandKey !== null) {
+          env.backdrop.cachePut(bandKey, faded);
+        }
+        if (this.props.debugLog === true) {
+          hilog.info(0x0000, 'MiuixGlass', 'header band capture=' + (bandCaptureDone - bandStart).toString() +
+            'ms blur=' + (bandBlurDone - bandCaptureDone).toString() + 'ms cached=false sigma=' + strong.toFixed(1) +
+            ' image=' + bandImage.width.toString() + 'x' + bandImage.height.toString());
+        }
+      }
+    }
+    if (faded !== null) {
+      const compositeStart = Date.now();
       env.backdrop.composite(faded, bandRect, corners);
-      if (this.props.debugLog === true) {
-        hilog.info(0x0000, 'MiuixGlass', 'header band capture=' + (bandCaptureDone - bandStart).toString() +
-          'ms blur=' + (bandBlurDone - bandCaptureDone).toString() + 'ms composite=' + (Date.now() - bandBlurDone).toString() +
-          'ms sigma=' + strong.toFixed(1) + ' image=' + bandImage.width.toString() + 'x' + bandImage.height.toString());
+      if (this.props.debugLog === true && cachedBand !== null) {
+        hilog.info(0x0000, 'MiuixGlass', 'header band cache hit composite=' + (Date.now() - compositeStart).toString() + 'ms');
       }
     }
 
     // Header 前景（标题、关闭、搜索）最后画，保持清晰。
-    const headerRect = new MiuixRect(0, top, width, this.props.headerHeight);
     ctx.save();
     roundRectPath(ctx, sheetRect.x, sheetRect.y, sheetRect.width, sheetRect.height, corners);
     ctx.clip();
-    this.props.headerPainter(env, headerRect);
+    this.props.header.paint(env);
     ctx.restore();
 
     // 顶部高光与细边（手绘描边，不是系统玻璃材质）。
@@ -143,6 +187,43 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
     ctx.lineTo(width - inset, sheetRect.y + 0.5);
     ctx.stroke();
     ctx.restore();
+  }
+
+  private baseCacheKey(env: MiuixCanvasEnv): string | null {
+    const key = this.props.cacheKey;
+    if (key === undefined || key.length === 0) {
+      return null;
+    }
+    return key + '|base|' + env.viewport.width.toFixed(2) + 'x' + env.viewport.height.toFixed(2) + '|' +
+      this.props.heightRatio.toString() + '|' + this.props.baseBlur.toString() + '|' +
+      this.props.downsample.toString() + '|' + (env.viewport.dark ? 'd' : 'l');
+  }
+
+  private headerCacheKey(env: MiuixCanvasEnv): string | null {
+    const key = this.props.cacheKey;
+    if (key === undefined || key.length === 0) {
+      return null;
+    }
+    return key + '|header|' + env.viewport.width.toFixed(2) + 'x' + env.viewport.height.toFixed(2) + '|' +
+      this.props.heightRatio.toString() + '|' + this.props.headerHeight.toString() + '|' +
+      this.props.headerOverhang.toString() + '|' + this.props.scrollOffset.toString() + '|' +
+      this.props.progressiveBlur.toString() + '|' + this.props.downsample.toString() + '|' +
+      (env.viewport.dark ? 'd' : 'l');
+  }
+
+  // 模态 Sheet：优先把点击分发给 Header/内容中的热点；点遮罩关闭；其余点击一律消费，避免穿透。
+  tapAt(px: number, py: number): boolean {
+    if (this.props.header.tapAt(px, py)) {
+      return true;
+    }
+    if (this.props.content.tapAt(px, py)) {
+      return true;
+    }
+    if (py < this.sheetTop && this.onTap !== null) {
+      this.onTap();
+      return true;
+    }
+    return true;
   }
 }
 

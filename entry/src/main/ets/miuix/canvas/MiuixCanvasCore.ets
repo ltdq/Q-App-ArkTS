@@ -42,14 +42,69 @@ export interface MiuixCanvasEnv {
   backdrop: MiuixBackdrop;
 }
 
+// 布局阶段只依赖视口与一个按密度缩放的测量上下文（文字宽度在 vp 坐标系中测量）。
+export interface MiuixLayoutEnv {
+  viewport: MiuixViewport;
+  measureCtx: OffscreenCanvasRenderingContext2D;
+}
+
+// 节点布局/命中测试的通用字段。具体节点通过重写 layout/hitTest 实现容器语义。
+export class MiuixLayoutBox {
+  x: number = 0;
+  y: number = 0;
+  width: number = 0;
+  height: number = 0;
+  preferredWidth: number = 0;
+  preferredHeight: number = 0;
+  flexGrow: number = 0;
+  onTap: (() => void) | null = null;
+
+  contains(px: number, py: number): boolean {
+    return px >= this.x && px <= this.x + this.width && py >= this.y && py <= this.y + this.height;
+  }
+
+  intrinsicWidth(env: MiuixLayoutEnv): number {
+    return this.preferredWidth;
+  }
+}
+
 // 手绘玻璃所需的像素回读/合成能力；实现见 MiuixCanvasRenderer。
 export interface MiuixBackdrop {
   capture(rect: MiuixRect, downsample: number): ImageData | null;
   composite(image: ImageData, rect: MiuixRect, corners: MiuixCornerRadii): void;
+  // 供组件缓存手绘结果；key 必须包含影响像素的全部输入（调用方负责失效）。
+  cacheGet(key: string): ImageData | null;
+  cachePut(key: string, image: ImageData): void;
 }
 
-export abstract class MiuixSceneNode {
+export abstract class MiuixSceneNode extends MiuixLayoutBox {
+  // 与 Miuix 类似的布局约定：父节点给定 x/y/可用宽度，返回本节点高度。
+  layout(env: MiuixLayoutEnv, x: number, y: number, maxWidth: number): number {
+    this.x = x;
+    this.y = y;
+    this.width = this.preferredWidth > 0 ? Math.min(this.preferredWidth, maxWidth) : maxWidth;
+    this.height = this.preferredHeight;
+    return this.height;
+  }
+
   abstract paint(env: MiuixCanvasEnv): void;
+
+  // 命中测试（保留给需要查目标的场景）；触摸分发使用可阻断/可冒泡的 tapAt。
+  hitTest(px: number, py: number): MiuixSceneNode | null {
+    if (this.onTap !== null && this.contains(px, py)) {
+      return this;
+    }
+    return null;
+  }
+
+  // 自顶向下分发一次点击；返回 true 表示本次点击被该子树消费。
+  tapAt(px: number, py: number): boolean {
+    if (this.onTap !== null && this.contains(px, py)) {
+      this.onTap();
+      return true;
+    }
+    return false;
+  }
 }
 
 function buildRoundRectPath(ctx: OffscreenCanvasRenderingContext2D, x: number, y: number, width: number, height: number,
@@ -86,6 +141,10 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
   private heightPx: number = 0;
   private density: number = 1;
   private capturing: boolean = false;
+  private root: MiuixSceneNode | null = null;
+  private viewport: MiuixViewport | null = null;
+  private imageCache: Map<string, ImageData> = new Map();
+  private cacheOrder: string[] = [];
 
   // 渲染顺序：整棵场景树先画到离屏 Canvas，节点可在绘制中回读像素做手绘玻璃；
   // 最后一次性把结果贴到 ArkUI Canvas 上。
@@ -104,6 +163,16 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
       return;
     }
     this.density = density;
+    this.root = root;
+    this.viewport = viewport;
+    const measureCanvas = new OffscreenCanvas(1, 1, LengthMetricsUnit.PX);
+    const measureCtx = measureCanvas.getContext('2d', new RenderingContextSettings(true));
+    measureCtx.scale(density, density);
+    const layoutEnv: MiuixLayoutEnv = {
+      viewport: viewport,
+      measureCtx: measureCtx
+    };
+    root.layout(layoutEnv, 0, 0, viewport.width);
     octx.clearRect(0, 0, widthPx, heightPx);
     octx.save();
     octx.scale(density, density);
@@ -125,6 +194,31 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
     mainCtx.save();
     mainCtx.drawImage(bitmap, 0, 0, widthPx, heightPx);
     mainCtx.restore();
+  }
+
+  // 宿主把触摸点（vp，相对画布左上角）交给场景树做命中测试；命中即消费，不向底层穿透。
+  tap(px: number, py: number): boolean {
+    const root = this.root;
+    if (root === null) {
+      return false;
+    }
+    return root.tapAt(px, py);
+  }
+
+  cacheGet(key: string): ImageData | null {
+    const image = this.imageCache.get(key);
+    return image === undefined ? null : image;
+  }
+
+  cachePut(key: string, image: ImageData): void {
+    this.imageCache.set(key, image);
+    this.cacheOrder.push(key);
+    while (this.cacheOrder.length > 24) {
+      const oldest = this.cacheOrder.shift();
+      if (oldest !== undefined) {
+        this.imageCache.delete(oldest);
+      }
+    }
   }
 
   capture(rect: MiuixRect, downsample: number): ImageData | null {
