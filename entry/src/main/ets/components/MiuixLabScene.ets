@@ -17,8 +17,10 @@ import {
   MiuixDraw,
   MiuixDrawNode,
   MiuixDrawPainter,
+  MiuixInputArea,
   MiuixRow,
   MiuixSpacer,
+  MiuixStack,
   MiuixText
 } from '../miuix/canvas/MiuixNodes';
 import { drawMiuixRoundRect } from '../miuix/canvas/MiuixDraw';
@@ -274,7 +276,9 @@ function buildStudyPage(colors: MiuixCanvasColorScheme, onOpen: () => void): Miu
   });
 }
 
-function buildSheetHeader(colors: MiuixCanvasColorScheme, onClose: () => void): MiuixSceneNode {
+function buildSheetHeader(colors: MiuixCanvasColorScheme, query: string, searchFocused: boolean,
+  onClose: () => void, onQueryChange: (text: string) => void, onSearchFocus: () => void,
+  onSearchBlur: () => void): MiuixSceneNode {
   return MiuixColumn({
     height: 136,
     paddingTop: 4,
@@ -309,25 +313,41 @@ function buildSheetHeader(colors: MiuixCanvasColorScheme, onClose: () => void): 
           MiuixDraw({ width: 38, height: 38, painter: drawCloseButton, onTap: onClose })
         ]
       }),
-      MiuixRow({
+      MiuixStack({
         height: 44,
-        alignItems: 1,
-        paddingLeft: 12,
-        paddingRight: 12,
-        gap: 8,
         backgroundColor: colors.searchFieldFill,
         cornerRadius: MiuixShape.textField,
+        borderColor: searchFocused ? colors.primary : undefined,
+        borderWidth: searchFocused ? 1.5 : 0,
         clip: true,
         children: [
-          MiuixDraw({ width: 24, height: 24, painter: drawSearchIcon }),
-          MiuixText({
-            text: '搜索',
-            fontSize: MiuixTypography.body1.size,
-            fontWeight: 400,
-            color: colors.onSurfaceVariantSummary,
-            lineHeight: 22,
-            maxLines: 1,
-            flexGrow: 1
+          MiuixRow({
+            height: 44,
+            alignItems: 1,
+            paddingLeft: 12,
+            paddingRight: 12,
+            gap: 8,
+            children: [
+              MiuixDraw({ width: 24, height: 24, painter: drawSearchIcon }),
+              MiuixText({
+                text: query.length > 0 ? query : '搜索',
+                fontSize: MiuixTypography.body1.size,
+                fontWeight: 400,
+                color: query.length > 0 ? colors.onSurface : colors.onSurfaceVariantSummary,
+                lineHeight: 22,
+                maxLines: 1,
+                flexGrow: 1
+              })
+            ]
+          }),
+          MiuixInputArea({
+            id: 'miuix-lab-search',
+            text: query,
+            placeholder: '搜索',
+            height: 44,
+            onChange: onQueryChange,
+            onFocus: onSearchFocus,
+            onBlur: onSearchBlur
           })
         ]
       })
@@ -335,10 +355,14 @@ function buildSheetHeader(colors: MiuixCanvasColorScheme, onClose: () => void): 
   });
 }
 
-function buildDirectoryRows(colors: MiuixCanvasColorScheme): MiuixSceneNode {
+function buildDirectoryRows(colors: MiuixCanvasColorScheme, query: string): MiuixSceneNode {
   const cards: MiuixSceneNode[] = [];
+  const needle = query.trim().toLowerCase();
   for (let i = 0; i < DEMO_ROWS.length; i++) {
     const row = DEMO_ROWS[i];
+    if (needle.length > 0 && !row.topic.toLowerCase().includes(needle) && !row.stem.toLowerCase().includes(needle)) {
+      continue;
+    }
     const titleChildren: MiuixSceneNode[] = [
       MiuixText({
         text: row.topic,
@@ -384,6 +408,28 @@ function buildDirectoryRows(colors: MiuixCanvasColorScheme): MiuixSceneNode {
       ]
     }));
   }
+  if (cards.length === 0) {
+    cards.push(MiuixColumn({
+      paddingTop: 56,
+      paddingBottom: 28,
+      paddingLeft: 16,
+      paddingRight: 16,
+      backgroundColor: colors.cardFill,
+      cornerRadius: MiuixShape.card,
+      borderColor: colors.glassStroke,
+      borderWidth: 1,
+      clip: true,
+      children: [
+        MiuixText({
+          text: '没有找到匹配的题目',
+          fontSize: MiuixTypography.body1.size,
+          fontWeight: 400,
+          color: colors.onSurfaceVariantSummary,
+          lineHeight: 22.4
+        })
+      ]
+    }));
+  }
   return MiuixColumn({
     paddingLeft: MiuixSpacing.pageHorizontal,
     paddingRight: MiuixSpacing.pageHorizontal,
@@ -392,8 +438,10 @@ function buildDirectoryRows(colors: MiuixCanvasColorScheme): MiuixSceneNode {
   });
 }
 
-export function buildMiuixLabScene(viewport: MiuixViewport, sheetOpen: boolean, onOpen: () => void,
-  onClose: () => void): MiuixSceneNode {
+export function buildMiuixLabScene(viewport: MiuixViewport, sheetOpen: boolean, query: string,
+  searchFocused: boolean, onOpen: () => void, onClose: () => void,
+  onQueryChange: (text: string) => void, onSearchFocus: () => void,
+  onSearchBlur: () => void): MiuixSceneNode {
   const colors = viewport.dark ? MiuixCanvasColorsDark : MiuixCanvasColorsLight;
   const page = buildStudyPage(colors, onOpen);
   const overlay: MiuixSceneNode | undefined = sheetOpen ? MiuixGlassSheet({
@@ -405,9 +453,11 @@ export function buildMiuixLabScene(viewport: MiuixViewport, sheetOpen: boolean, 
     baseBlur: MiuixGlass.materialBlurDialog,
     progressiveBlur: 32,
     downsample: 8,
-    header: buildSheetHeader(colors, onClose),
-    content: buildDirectoryRows(colors),
+    header: buildSheetHeader(colors, query, searchFocused, onClose, onQueryChange, onSearchFocus, onSearchBlur),
+    content: buildDirectoryRows(colors, query),
     cacheKey: 'miuix-lab-study-v1',
+    // 输入过程中固定 Header 的近似模糊缓存，失焦后再按最终内容重算，避免每次按键都回退离屏重做渐进模糊。
+    contentRevision: searchFocused ? 'search-editing' : query,
     onScrimTap: onClose,
     debugLog: true
   }) : undefined;

@@ -1,5 +1,6 @@
 import {
   MiuixCanvasEnv,
+  MiuixInputSpec,
   MiuixLayoutEnv,
   MiuixSceneNode
 } from './MiuixCanvasCore';
@@ -63,6 +64,16 @@ export class MiuixScaffoldNode extends MiuixSceneNode {
       this.overlay.layout(env, 0, 0, this.width);
     }
     return this.height;
+  }
+
+  collectInputs(out: MiuixInputSpec[]): void {
+    if (this.overlay !== undefined) {
+      this.overlay.collectInputs(out);
+    }
+    this.content.collectInputs(out);
+    if (this.topBar !== undefined) {
+      this.topBar.collectInputs(out);
+    }
   }
 
   isDirectSafe(env: MiuixCanvasEnv): boolean {

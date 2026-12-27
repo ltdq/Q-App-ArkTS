@@ -2,6 +2,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   MiuixCanvasEnv,
   MiuixCornerRadii,
+  MiuixInputSpec,
   MiuixLayoutEnv,
   MiuixRect,
   MiuixSceneNode
@@ -29,8 +30,10 @@ export interface MiuixGlassSheetProps {
   // Header 与内容节点已按 vp 布局；GlassSheet 负责玻璃底/渐进模糊并把它们画在正确层次。
   header: MiuixSceneNode;
   content: MiuixSceneNode;
-  // 手绘结果的缓存键（可选）。只有调用方能保证底层内容未变化时才传；Change in page content must change the key.
+  // 手绘结果的缓存键（可选）。调用方保证其背后页面内容未变化时才传。
   cacheKey?: string;
+  // 仅影响 Header 渐进带内容的修订号（子内容/滚动变化时由调用方更新）；base 玻璃不重算。
+  contentRevision?: string;
   // 点击 Sheet 外遮罩的回调（可为空；Sheet 打开时始终消费点击，避免穿透到底层页面）。
   onScrimTap?: (() => void) | null;
   debugLog?: boolean;
@@ -255,7 +258,12 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
       this.props.heightRatio.toString() + '|' + this.props.cornerRadius.toString() + '|' +
       this.props.headerHeight.toString() + '|' + this.props.headerOverhang.toString() + '|' + this.props.scrollOffset.toString() + '|' +
       this.props.progressiveBlur.toString() + '|' + this.props.downsample.toString() + '|' +
-      (env.viewport.dark ? 'd' : 'l');
+      (this.props.contentRevision ?? '') + '|' + (env.viewport.dark ? 'd' : 'l');
+  }
+
+  collectInputs(out: MiuixInputSpec[]): void {
+    this.props.header.collectInputs(out);
+    this.props.content.collectInputs(out);
   }
 
   isDirectSafe(env: MiuixCanvasEnv): boolean {

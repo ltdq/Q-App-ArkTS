@@ -1,6 +1,6 @@
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { LengthMetricsUnit } from '@kit.ArkUI';
-import { MiuixCanvasRenderer, MiuixSceneNode, MiuixViewport } from './MiuixCanvasCore';
+import { MiuixCanvasRenderer, MiuixInputSpec, MiuixSceneNode, MiuixViewport } from './MiuixCanvasCore';
 
 export type MiuixSceneBuilder = (viewport: MiuixViewport) => MiuixSceneNode;
 
@@ -18,6 +18,8 @@ export struct MiuixCanvasHost {
   private areaHeight: number = 0;
   private areaReady: boolean = false;
   private canvasReady: boolean = false;
+  // 自绘节点登记的输入区域；宿主只叠加透明原生 TextInput 承接 IME，不参与绘制。
+  @State private inputSpecs: MiuixInputSpec[] = [];
 
   private isDark(): boolean {
     try {
@@ -48,35 +50,62 @@ export struct MiuixCanvasHost {
     };
     const root = this.sceneBuilder(viewport);
     this.renderer.render(viewport, root, this.context);
+    this.inputSpecs = this.renderer.collectInputs();
   }
 
   build() {
-    Canvas(this.context)
-      .width('100%')
-      .height('100%')
-      .onReady(() => {
-        this.canvasReady = true;
-        this.renderNow();
-      })
-      .onAreaChange((oldValue: Area, newValue: Area) => {
-        this.areaWidth = Number(newValue.width);
-        this.areaHeight = Number(newValue.height);
-        this.areaReady = this.areaWidth > 0 && this.areaHeight > 0;
-        this.renderNow();
-      })
-      .onTouch((event: TouchEvent) => {
-        if (event.type !== TouchType.Up) {
-          return;
-        }
-        let touch: TouchObject | null = null;
-        if (event.changedTouches.length > 0) {
-          touch = event.changedTouches[0];
-        } else if (event.touches.length > 0) {
-          touch = event.touches[0];
-        }
-        if (touch !== null) {
-          this.renderer.tap(touch.x, touch.y);
-        }
-      })
+    Stack({ alignContent: Alignment.TopStart }) {
+      Canvas(this.context)
+        .width('100%')
+        .height('100%')
+        .onReady(() => {
+          this.canvasReady = true;
+          this.renderNow();
+        })
+        .onAreaChange((oldValue: Area, newValue: Area) => {
+          this.areaWidth = Number(newValue.width);
+          this.areaHeight = Number(newValue.height);
+          this.areaReady = this.areaWidth > 0 && this.areaHeight > 0;
+          this.renderNow();
+        })
+        .onTouch((event: TouchEvent) => {
+          if (event.type !== TouchType.Up) {
+            return;
+          }
+          let touch: TouchObject | null = null;
+          if (event.changedTouches.length > 0) {
+            touch = event.changedTouches[0];
+          } else if (event.touches.length > 0) {
+            touch = event.touches[0];
+          }
+          if (touch !== null) {
+            this.renderer.tap(touch.x, touch.y);
+          }
+        })
+      ForEach(this.inputSpecs, (spec: MiuixInputSpec) => {
+        TextInput({ text: spec.text, placeholder: spec.placeholder })
+          .width(spec.width)
+          .height(spec.height)
+          .position({ x: spec.x, y: spec.y })
+          .opacity(0)
+          .backgroundColor(Color.Transparent)
+          .borderWidth(0)
+          .padding(0)
+          .onChange((value: string) => {
+            spec.onChange(value);
+          })
+          .onFocus(() => {
+            spec.onFocus();
+          })
+          .onBlur(() => {
+            spec.onBlur();
+          })
+          .onSubmit(() => {
+            spec.onSubmit();
+          })
+      }, (spec: MiuixInputSpec) => spec.id)
+    }
+    .width('100%')
+    .height('100%')
   }
 }

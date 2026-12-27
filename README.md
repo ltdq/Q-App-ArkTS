@@ -8,10 +8,10 @@ Kotlin/Compose 参考版 Q&A 的 HarmonyOS 原生复刻。工程目标 API 26（
 
 > 目标与架构见 [docs/miuix-canvas.md](./docs/miuix-canvas.md)。当前旧 `miuix/`（ArkUI 组件 + 系统材质）仍是 Q-App 默认实现，新引擎在独立实验入口验证，不改变 `EntryAbility`。
 
-- 新目录 `entry/src/main/ets/miuix/canvas/`：`MiuixCanvasCore`（离屏场景渲染 + 像素回读 + 像素缓存）、`MiuixScene`（MiuixScaffold 槽位脚手架）、`MiuixNodes`（Column/Row/Text/Spacer/Draw/Stack 声明式布局与命中）、`MiuixGlassSheet`（手绘玻璃 BottomSheet，header/content 节点化）、`MiuixBlur`（纯 ArkTS 可分离盒式模糊/渐进模糊/alpha 淡出）、`MiuixDraw`、`MiuixCanvasHost`（触摸派发/重绘）；生成器新增 light/dark `MiuixCanvasColors.ets`。
-- 实验页 `pages/MiuixLab.ets` + `MiuixLabAbility`：节点化模拟学习页 + 目录 BottomSheet，含手绘玻璃底与 Header 渐进模糊；点击 Sheet 关闭按钮/遮罩关闭、点击顶栏目录图标打开（自绘命中 + `sceneVersion` 重绘）；**不调用系统 blur/材质/滤镜 API**，也不使用 Canvas `.filter`。
+- 新目录 `entry/src/main/ets/miuix/canvas/`：`MiuixCanvasCore`（离屏场景渲染 + 像素回读 + 像素缓存）、`MiuixScene`（MiuixScaffold 槽位脚手架）、`MiuixNodes`（Column/Row/Text/Spacer/Draw/Stack 声明式布局与命中，`MiuixInputArea` 输入区域）、`MiuixGlassSheet`（手绘玻璃 BottomSheet，header/content 节点化）、`MiuixBlur`（纯 ArkTS 可分离盒式模糊/渐进模糊/alpha 淡出）、`MiuixDraw`、`MiuixCanvasHost`（触摸派发/重绘）；生成器新增 light/dark `MiuixCanvasColors.ets`。
+- 实验页 `pages/MiuixLab.ets` + `MiuixLabAbility`：节点化模拟学习页 + 目录 BottomSheet，含手绘玻璃底与 Header 渐进模糊；点击 Sheet 关闭按钮/遮罩关闭、点击顶栏目录图标打开（自绘命中 + `sceneVersion` 重绘）；搜索框由自绘 Stack + 透明原生 TextInput 叠层承接 IME，可输入并实时过滤目录；**不调用系统 blur/材质/滤镜 API**，也不使用 Canvas `.filter`。
 - 启动：构建安装后 `hdc -t 127.0.0.1:5555 shell aa start -a MiuixLabAbility -b org.cy.qna`。
-- 已知：AGSL 级别自定义 shader 在 API 26 的纯 ArkTS 2D 中不存在（`ShaderEffect` 仅固定渐变/图像/合成；自定义片元 shader 需 XComponent + 原生 GLES，非纯 ArkTS；ArkGraphics3D 自定义 GLSL 只用于 3D）。模拟器实测：首次打开≈375ms（生成缓存）；关闭直写≈3ms；缓存命中重开直写≈10ms（离屏旧路径≈80ms）；热帧不创建/贴离屏帧。首次打开仍需预热，滚动增量与回归断言未做；尚无滚动容器/输入法桥，组件与页面迁移仍在进行。
+- 已知：AGSL 级别自定义 shader 在 API 26 的纯 ArkTS 2D 中不存在（`ShaderEffect` 仅固定渐变/图像/合成；自定义片元 shader 需 XComponent + 原生 GLES，非纯 ArkTS；ArkGraphics3D 自定义 GLSL 只用于 3D）。模拟器实测：首次打开≈375ms（生成缓存）；关闭直写≈3ms；缓存命中重开直写≈10ms（离屏旧路径≈80ms）；输入期间每键重绘≈2–4ms（直写）。输入法桥使用透明原生 TextInput 叠层，自绘负责视觉；光标/选区/无障碍与滚动容器尚未完成，首次打开仍需预热，组件与页面迁移仍在进行。
 - 实验截图归档工作区 `captures/arkts/latest/`（`miuix-canvas-lab-*.jpeg`）。
 
 ## 功能总览

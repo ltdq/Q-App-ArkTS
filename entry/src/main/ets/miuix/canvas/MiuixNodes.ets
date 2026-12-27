@@ -1,6 +1,7 @@
 import {
   MiuixCanvasEnv,
   MiuixCornerRadii,
+  MiuixInputSpec,
   MiuixLayoutEnv,
   MiuixSceneNode
 } from './MiuixCanvasCore';
@@ -136,6 +137,12 @@ export abstract class MiuixBoxBase extends MiuixSceneNode {
       }
     }
     return true;
+  }
+
+  collectInputs(out: MiuixInputSpec[]): void {
+    for (let i = 0; i < this.children.length; i++) {
+      this.children[i].collectInputs(out);
+    }
   }
 
   hitTest(px: number, py: number): MiuixSceneNode | null {
@@ -460,4 +467,53 @@ export function MiuixDraw(props: MiuixDrawProps): MiuixSceneNode {
 
 export function MiuixStack(props: MiuixStackProps): MiuixSceneNode {
   return new MiuixStackNode(props);
+}
+
+// 不产生自绘视觉，只把一个原生 IME 输入区域登记到宿主；通常叠在自绘字段的 Stack 上层。
+export interface MiuixInputAreaProps {
+  id: string;
+  text: string;
+  placeholder?: string;
+  height: number;
+  onChange: (text: string) => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
+  onSubmit?: () => void;
+}
+
+export class MiuixInputAreaNode extends MiuixSceneNode {
+  private readonly props: MiuixInputAreaProps;
+
+  constructor(props: MiuixInputAreaProps) {
+    super();
+    this.props = props;
+    this.preferredHeight = props.height;
+  }
+
+  paint(env: MiuixCanvasEnv): void {
+  }
+
+  collectInputs(out: MiuixInputSpec[]): void {
+    const spec: MiuixInputSpec = {
+      id: this.props.id,
+      x: this.x,
+      y: this.y,
+      width: this.width,
+      height: this.height,
+      text: this.props.text,
+      placeholder: this.props.placeholder ?? '',
+      onChange: this.props.onChange,
+      onFocus: this.props.onFocus ?? noopInput,
+      onBlur: this.props.onBlur ?? noopInput,
+      onSubmit: this.props.onSubmit ?? noopInput
+    };
+    out.push(spec);
+  }
+}
+
+function noopInput(): void {
+}
+
+export function MiuixInputArea(props: MiuixInputAreaProps): MiuixSceneNode {
+  return new MiuixInputAreaNode(props);
 }

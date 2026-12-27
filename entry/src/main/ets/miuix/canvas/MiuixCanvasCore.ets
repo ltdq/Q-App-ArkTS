@@ -51,6 +51,22 @@ export interface MiuixLayoutEnv {
   measureCtx: OffscreenCanvasRenderingContext2D;
 }
 
+// 自绘文本控件与 ArkUI 原生 IME 的桥接描述：节点给出已布局的矩形与输入状态，
+// 宿主在其上方叠一个透明的原生 TextInput 负责聚焦、输入法、选择与提交；视觉仍由自绘节点呈现。
+export interface MiuixInputSpec {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  text: string;
+  placeholder: string;
+  onChange: (text: string) => void;
+  onFocus: () => void;
+  onBlur: () => void;
+  onSubmit: () => void;
+}
+
 // 节点布局/命中测试的通用字段。具体节点通过重写 layout/hitTest 实现容器语义。
 export class MiuixLayoutBox {
   x: number = 0;
@@ -103,6 +119,10 @@ export abstract class MiuixSceneNode extends MiuixLayoutBox {
   // 纯绘制节点默认可以直写宿主 Canvas；持有像素回读/自定义绘制的节点应返回 false。
   isDirectSafe(env: MiuixCanvasEnv): boolean {
     return true;
+  }
+
+  // 收集需要原生输入覆盖层的矩形/状态；容器节点递归。
+  collectInputs(out: MiuixInputSpec[]): void {
   }
 
   // 命中测试（保留给需要查目标的场景）；触摸分发使用可阻断/可冒泡的 tapAt。
@@ -248,6 +268,15 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
     mainCtx.drawImage(bitmap, 0, 0, widthPx, heightPx);
     mainCtx.restore();
     hilog.info(0x0000, 'MiuixCanvas', 'render total=' + (Date.now() - renderStart).toString() + 'ms mode=offscreen');
+  }
+
+  // 取本次布局后的输入覆盖层描述（由宿主渲染透明原生 TextInput）。
+  collectInputs(): MiuixInputSpec[] {
+    const out: MiuixInputSpec[] = [];
+    if (this.root !== null) {
+      this.root.collectInputs(out);
+    }
+    return out;
   }
 
   // 宿主把触摸点（vp，相对画布左上角）交给场景树做命中测试；命中即消费，不向底层穿透。
