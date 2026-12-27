@@ -20,10 +20,12 @@ export function miuixLineHeight(fontSize: number, lineHeight: number): number {
 
 export function roundRectPath(ctx: MiuixDrawingContext, x: number, y: number, width: number, height: number,
   corners: MiuixCornerRadii): void {
-  const tl = Math.max(0, corners.topLeft);
-  const tr = Math.max(0, corners.topRight);
-  const br = Math.max(0, corners.bottomRight);
-  const bl = Math.max(0, corners.bottomLeft);
+  // 圆角半径不得超过短边的一半，否则 arcTo 会生成超大的错误路径（例如 pill=999 配合 clip 时）。
+  const limit = Math.max(0, Math.min(width, height) / 2);
+  const tl = Math.min(Math.max(0, corners.topLeft), limit);
+  const tr = Math.min(Math.max(0, corners.topRight), limit);
+  const br = Math.min(Math.max(0, corners.bottomRight), limit);
+  const bl = Math.min(Math.max(0, corners.bottomLeft), limit);
   ctx.beginPath();
   ctx.moveTo(x + tl, y);
   ctx.lineTo(x + width - tr, y);

@@ -158,10 +158,11 @@ export abstract class MiuixSceneNode extends MiuixLayoutBox {
 
 function buildRoundRectPath(ctx: MiuixDrawingContext, x: number, y: number, width: number, height: number,
   corners: MiuixCornerRadii): void {
-  const tl = Math.max(0, corners.topLeft);
-  const tr = Math.max(0, corners.topRight);
-  const br = Math.max(0, corners.bottomRight);
-  const bl = Math.max(0, corners.bottomLeft);
+  const limit = Math.max(0, Math.min(width, height) / 2);
+  const tl = Math.min(Math.max(0, corners.topLeft), limit);
+  const tr = Math.min(Math.max(0, corners.topRight), limit);
+  const br = Math.min(Math.max(0, corners.bottomRight), limit);
+  const bl = Math.min(Math.max(0, corners.bottomLeft), limit);
   ctx.beginPath();
   ctx.moveTo(x + tl, y);
   ctx.lineTo(x + width - tr, y);
