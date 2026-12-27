@@ -7,6 +7,8 @@ import {
 } from './MiuixCanvasColors';
 import { handDownsampleImageData } from './MiuixBlur';
 
+export type MiuixDrawingContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
 export interface MiuixViewport {
   width: number; // vp
   height: number; // vp
@@ -37,7 +39,7 @@ export class MiuixRect {
 
 // 所有场景节点只依赖这个环境；真正的像素与系统 API 都留在 Canvas 宿主里。
 export interface MiuixCanvasEnv {
-  ctx: OffscreenCanvasRenderingContext2D;
+  ctx: MiuixDrawingContext;
   viewport: MiuixViewport;
   colors: MiuixCanvasColorScheme;
   backdrop: MiuixBackdrop;
@@ -98,6 +100,11 @@ export abstract class MiuixSceneNode extends MiuixLayoutBox {
 
   abstract paint(env: MiuixCanvasEnv): void;
 
+  // 纯绘制节点默认可以直写宿主 Canvas；持有像素回读/自定义绘制的节点应返回 false。
+  isDirectSafe(env: MiuixCanvasEnv): boolean {
+    return true;
+  }
+
   // 命中测试（保留给需要查目标的场景）；触摸分发使用可阻断/可冒泡的 tapAt。
   hitTest(px: number, py: number): MiuixSceneNode | null {
     if (this.onTap !== null && this.contains(px, py)) {
@@ -116,7 +123,7 @@ export abstract class MiuixSceneNode extends MiuixLayoutBox {
   }
 }
 
-function buildRoundRectPath(ctx: OffscreenCanvasRenderingContext2D, x: number, y: number, width: number, height: number,
+function buildRoundRectPath(ctx: MiuixDrawingContext, x: number, y: number, width: number, height: number,
   corners: MiuixCornerRadii): void {
   const tl = Math.max(0, corners.topLeft);
   const tr = Math.max(0, corners.topRight);
@@ -156,6 +163,8 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
   private cacheOrder: string[] = [];
   private bitmapCache: Map<string, ImageBitmap> = new Map();
   private bitmapOrder: string[] = [];
+  private activeCtx: MiuixDrawingContext | null = null;
+  private directMode: boolean = false;
 
   // 渲染顺序：整棵场景树先画到离屏 Canvas，节点可在绘制中回读像素做手绘玻璃；
   // 最后一次性把结果贴到 ArkUI Canvas 上。
@@ -164,16 +173,6 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
     const density = viewport.density > 0 ? viewport.density : 1;
     const widthPx = Math.max(1, Math.round(viewport.width * density));
     const heightPx = Math.max(1, Math.round(viewport.height * density));
-    if (this.offscreen === null || this.offscreenCtx === null || this.widthPx !== widthPx || this.heightPx !== heightPx) {
-      this.offscreen = new OffscreenCanvas(widthPx, heightPx, LengthMetricsUnit.PX);
-      this.offscreenCtx = this.offscreen.getContext('2d', new RenderingContextSettings(true));
-      this.widthPx = widthPx;
-      this.heightPx = heightPx;
-    }
-    const octx = this.offscreenCtx;
-    if (octx === null) {
-      return;
-    }
     this.density = density;
     this.root = root;
     this.viewport = viewport;
@@ -185,13 +184,55 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
       measureCtx: measureCtx
     };
     root.layout(layoutEnv, 0, 0, viewport.width);
+    const colors = viewport.dark ? MiuixCanvasColorsDark : MiuixCanvasColorsLight;
+    const probeEnv: MiuixCanvasEnv = {
+      ctx: mainCtx,
+      viewport: viewport,
+      colors: colors,
+      backdrop: this
+    };
+    const direct = root.isDirectSafe(probeEnv);
+    if (direct) {
+      // 当所有玻璃层都命中全分辨率缓存位图时，本帧无需回读像素：直接画到宿主 Canvas，避免离屏往返与整帧贴图。
+      this.directMode = true;
+      this.activeCtx = mainCtx;
+      this.capturing = false;
+      mainCtx.clearRect(0, 0, widthPx, heightPx);
+      mainCtx.save();
+      mainCtx.scale(density, density);
+      const env: MiuixCanvasEnv = {
+        ctx: mainCtx,
+        viewport: viewport,
+        colors: colors,
+        backdrop: this
+      };
+      try {
+        root.paint(env);
+      } finally {
+        mainCtx.restore();
+      }
+      hilog.info(0x0000, 'MiuixCanvas', 'render total=' + (Date.now() - renderStart).toString() + 'ms mode=direct');
+      return;
+    }
+    this.directMode = false;
+    if (this.offscreen === null || this.offscreenCtx === null || this.widthPx !== widthPx || this.heightPx !== heightPx) {
+      this.offscreen = new OffscreenCanvas(widthPx, heightPx, LengthMetricsUnit.PX);
+      this.offscreenCtx = this.offscreen.getContext('2d', new RenderingContextSettings(true));
+      this.widthPx = widthPx;
+      this.heightPx = heightPx;
+    }
+    const octx = this.offscreenCtx;
+    if (octx === null) {
+      return;
+    }
+    this.activeCtx = octx;
     octx.clearRect(0, 0, widthPx, heightPx);
     octx.save();
     octx.scale(density, density);
     const env: MiuixCanvasEnv = {
       ctx: octx,
       viewport: viewport,
-      colors: viewport.dark ? MiuixCanvasColorsDark : MiuixCanvasColorsLight,
+      colors: colors,
       backdrop: this
     };
     this.capturing = true;
@@ -206,7 +247,7 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
     mainCtx.save();
     mainCtx.drawImage(bitmap, 0, 0, widthPx, heightPx);
     mainCtx.restore();
-    hilog.info(0x0000, 'MiuixCanvas', 'render total=' + (Date.now() - renderStart).toString() + 'ms');
+    hilog.info(0x0000, 'MiuixCanvas', 'render total=' + (Date.now() - renderStart).toString() + 'ms mode=offscreen');
   }
 
   // 宿主把触摸点（vp，相对画布左上角）交给场景树做命中测试；命中即消费，不向底层穿透。
@@ -269,7 +310,7 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
   }
 
   compositeBitmap(bitmap: ImageBitmap, rect: MiuixRect, corners: MiuixCornerRadii): void {
-    const octx = this.offscreenCtx;
+    const octx = this.activeCtx;
     if (octx === null || bitmap.width <= 0 || bitmap.height <= 0) {
       return;
     }
@@ -284,7 +325,7 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
 
   capture(rect: MiuixRect, downsample: number): ImageData | null {
     const octx = this.offscreenCtx;
-    if (octx === null || !this.capturing) {
+    if (octx === null || !this.capturing || this.directMode) {
       return null;
     }
     let left = Math.round(rect.x * this.density);
@@ -329,7 +370,7 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
   }
 
   compositeMaskedBitmap(bitmap: ImageBitmap, rect: MiuixRect): void {
-    const octx = this.offscreenCtx;
+    const octx = this.activeCtx;
     if (octx === null || bitmap.width <= 0 || bitmap.height <= 0) {
       return;
     }

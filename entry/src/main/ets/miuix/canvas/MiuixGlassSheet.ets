@@ -258,6 +258,21 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
       (env.viewport.dark ? 'd' : 'l');
   }
 
+  isDirectSafe(env: MiuixCanvasEnv): boolean {
+    const baseKey = this.baseCacheKey(env);
+    const bandKey = this.headerCacheKey(env);
+    if (baseKey === null || bandKey === null) {
+      return false;
+    }
+    if (env.backdrop.cacheGetBitmap(baseKey + '|full') === null) {
+      return false;
+    }
+    if (env.backdrop.cacheGetBitmap(bandKey + '|full') === null) {
+      return false;
+    }
+    return this.props.header.isDirectSafe(env) && this.props.content.isDirectSafe(env);
+  }
+
   // 模态 Sheet：优先把点击分发给 Header/内容中的热点；点遮罩关闭；其余点击一律消费，避免穿透。
   tapAt(px: number, py: number): boolean {
     if (this.props.header.tapAt(px, py)) {

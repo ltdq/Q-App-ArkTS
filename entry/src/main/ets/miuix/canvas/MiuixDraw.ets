@@ -1,5 +1,5 @@
 // 自绘 Miuix 公共绘制工具：路径、圆角、文本换行；全部基于 Canvas2D 基础命令。
-import { MiuixCornerRadii } from './MiuixCanvasCore';
+import { MiuixCornerRadii, MiuixDrawingContext } from './MiuixCanvasCore';
 
 export interface MiuixDrawTextStyle {
   fontSize: number;
@@ -18,7 +18,7 @@ export function miuixLineHeight(fontSize: number, lineHeight: number): number {
   return lineHeight > 0 ? lineHeight : fontSize * 1.4;
 }
 
-export function roundRectPath(ctx: OffscreenCanvasRenderingContext2D, x: number, y: number, width: number, height: number,
+export function roundRectPath(ctx: MiuixDrawingContext, x: number, y: number, width: number, height: number,
   corners: MiuixCornerRadii): void {
   const tl = Math.max(0, corners.topLeft);
   const tr = Math.max(0, corners.topRight);
@@ -46,7 +46,7 @@ export function roundRectPath(ctx: OffscreenCanvasRenderingContext2D, x: number,
 }
 
 // 逐字测量换行：中文与 ASCII 都按字符推进，支持显式换行与 maxLines 省略。
-export function wrapMiuixText(ctx: OffscreenCanvasRenderingContext2D, text: string, maxWidth: number, style: MiuixDrawTextStyle): string[] {
+export function wrapMiuixText(ctx: MiuixDrawingContext, text: string, maxWidth: number, style: MiuixDrawTextStyle): string[] {
   const source = text.replace(/\r\n/g, '\n');
   const paragraphs = source.split('\n');
   const lines: string[] = [];
@@ -87,7 +87,7 @@ export function wrapMiuixText(ctx: OffscreenCanvasRenderingContext2D, text: stri
 }
 
 // 绘制多行文本并返回占用高度（vp）。
-export function drawMiuixText(ctx: OffscreenCanvasRenderingContext2D, text: string, x: number, y: number, maxWidth: number,
+export function drawMiuixText(ctx: MiuixDrawingContext, text: string, x: number, y: number, maxWidth: number,
   style: MiuixDrawTextStyle): number {
   const lines = wrapMiuixText(ctx, text, maxWidth, style);
   const lineHeight = miuixLineHeight(style.fontSize, style.lineHeight);
@@ -103,7 +103,7 @@ export function drawMiuixText(ctx: OffscreenCanvasRenderingContext2D, text: stri
   return lines.length * lineHeight;
 }
 
-export function drawMiuixSingleLineText(ctx: OffscreenCanvasRenderingContext2D, text: string, x: number, y: number,
+export function drawMiuixSingleLineText(ctx: MiuixDrawingContext, text: string, x: number, y: number,
   style: MiuixDrawTextStyle): number {
   const lineHeight = miuixLineHeight(style.fontSize, style.lineHeight);
   ctx.save();
@@ -116,7 +116,7 @@ export function drawMiuixSingleLineText(ctx: OffscreenCanvasRenderingContext2D, 
   return lineHeight;
 }
 
-export function drawMiuixRoundRect(ctx: OffscreenCanvasRenderingContext2D, x: number, y: number, width: number, height: number,
+export function drawMiuixRoundRect(ctx: MiuixDrawingContext, x: number, y: number, width: number, height: number,
   corners: MiuixCornerRadii, fill: string | null, stroke: string | null, strokeWidth: number): void {
   ctx.save();
   roundRectPath(ctx, x, y, width, height, corners);

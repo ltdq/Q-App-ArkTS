@@ -1,6 +1,7 @@
 import {
   MiuixCanvasEnv,
   MiuixCornerRadii,
+  MiuixDrawingContext,
   MiuixSceneNode,
   MiuixViewport
 } from '../miuix/canvas/MiuixCanvasCore';
@@ -51,7 +52,7 @@ function cardRadius(radius: number): MiuixCornerRadii {
   return corners;
 }
 
-function circle(ctx: OffscreenCanvasRenderingContext2D, cx: number, cy: number, radius: number): void {
+function circle(ctx: MiuixDrawingContext, cx: number, cy: number, radius: number): void {
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2, false);
 }

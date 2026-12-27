@@ -16,6 +16,10 @@ export class MiuixPaintNode extends MiuixSceneNode {
   paint(env: MiuixCanvasEnv): void {
     this.painter(env);
   }
+
+  isDirectSafe(env: MiuixCanvasEnv): boolean {
+    return false;
+  }
 }
 
 export function MiuixPaint(painter: (env: MiuixCanvasEnv) => void): MiuixSceneNode {
@@ -59,6 +63,19 @@ export class MiuixScaffoldNode extends MiuixSceneNode {
       this.overlay.layout(env, 0, 0, this.width);
     }
     return this.height;
+  }
+
+  isDirectSafe(env: MiuixCanvasEnv): boolean {
+    if (this.overlay !== undefined && !this.overlay.isDirectSafe(env)) {
+      return false;
+    }
+    if (!this.content.isDirectSafe(env)) {
+      return false;
+    }
+    if (this.topBar !== undefined && !this.topBar.isDirectSafe(env)) {
+      return false;
+    }
+    return true;
   }
 
   paint(env: MiuixCanvasEnv): void {

@@ -129,6 +129,15 @@ export abstract class MiuixBoxBase extends MiuixSceneNode {
     this.drawBorder(env);
   }
 
+  isDirectSafe(env: MiuixCanvasEnv): boolean {
+    for (let i = 0; i < this.children.length; i++) {
+      if (!this.children[i].isDirectSafe(env)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   hitTest(px: number, py: number): MiuixSceneNode | null {
     for (let i = this.children.length - 1; i >= 0; i--) {
       const hit = this.children[i].hitTest(px, py);
