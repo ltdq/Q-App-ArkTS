@@ -2,6 +2,7 @@
   "src": [
     "pages/Index",
     "pages/MiuixLab",
-    "pages/MiuixLibraryLab"
+    "pages/MiuixLibraryLab",
+    "pages/MiuixApp"
   ]
 }

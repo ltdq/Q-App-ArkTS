@@ -12,6 +12,7 @@ import {
   MiuixIcon,
   MiuixIconButton,
   MiuixSearchField,
+  MiuixSegmentedTabs,
   MiuixTextField
 } from '../miuix/canvas/MiuixComponents';
 import { MiuixNavItemSpec, MiuixPhoneBar } from '../miuix/canvas/MiuixBars';
@@ -64,6 +65,7 @@ export interface MiuixLibraryLabCallbacks {
   onMenuRename: (id: string) => void;
   onMenuRemove: (id: string) => void;
   onMenuDismiss: () => void;
+  onSelectPage: (index: number) => void;
 }
 
 function matchesQuery(name: string, query: string): boolean {
@@ -266,10 +268,26 @@ export function buildMiuixLibraryLabScene(viewport: MiuixViewport, state: MiuixL
       })
     ]
   });
+  const tabArea = MiuixColumn({
+    paddingLeft: MiuixSpacing.pageHorizontal,
+    paddingRight: MiuixSpacing.pageHorizontal,
+    paddingTop: 4,
+    paddingBottom: 8,
+    gap: 0,
+    children: [
+      MiuixSegmentedTabs({
+        colors: colors,
+        tabs: ['题库', '收藏'],
+        selected: state.tab,
+        height: 46,
+        onSelect: callbacks.onTabChange
+      })
+    ]
+  });
   const barKey = 'library-lab-bar|' + state.barRevision.toString();
   const navItems: MiuixNavItemSpec[] = [
-    { label: '题库', glyph: MiuixGlyph.Book },
-    { label: '收藏', glyph: MiuixGlyph.Bookmark }
+    { label: '学习', glyph: MiuixGlyph.Read },
+    { label: '题库', glyph: MiuixGlyph.Book }
   ];
   const actionContent = MiuixRow({
     height: 56,
@@ -288,8 +306,8 @@ export function buildMiuixLibraryLabScene(viewport: MiuixViewport, state: MiuixL
   const bottomBar = MiuixPhoneBar({
     colors: colors,
     items: navItems,
-    selectedPage: state.tab,
-    onSelectPage: callbacks.onTabChange,
+    selectedPage: 1,
+    onSelectPage: callbacks.onSelectPage,
     actionContent: actionContent,
     actionWidth: 56,
     cacheKey: barKey,
@@ -297,7 +315,7 @@ export function buildMiuixLibraryLabScene(viewport: MiuixViewport, state: MiuixL
   });
   const page = MiuixColumn({
     gap: 0,
-    children: [searchArea, scroll]
+    children: [searchArea, tabArea, scroll]
   });
   const pageKey = 'library-lab|' + state.dataRevision.toString() + '|' + state.tab.toString() + '|' +
     state.query + '|' + state.selectedId + '|' + state.scrollOffset.toFixed(1) + '|f:' +

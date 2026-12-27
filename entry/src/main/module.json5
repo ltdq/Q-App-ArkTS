@@ -50,6 +50,15 @@
         "startWindowIcon": "$media:startIcon",
         "startWindowBackground": "$color:start_window_background",
         "orientation": "auto_rotation"
+      },
+      {
+        "name": "MiuixAppAbility",
+        "srcEntry": "./ets/entryability/MiuixAppAbility.ets",
+        "description": "$string:module_desc",
+        "exported": true,
+        "startWindowIcon": "$media:startIcon",
+        "startWindowBackground": "$color:start_window_background",
+        "orientation": "auto_rotation"
       }
     ]
   }

@@ -339,6 +339,13 @@ struct MiuixLibraryLabPage {
     this.version++;
   };
 
+  private onSelectPage = (index: number): void => {
+    if (index === 1) {
+      return;
+    }
+    this.getUIContext().getPromptAction().showToast({ message: '学习页尚未接入此入口', duration: 2000 });
+  };
+
   build() {
     Column() {
       MiuixCanvasHost({
@@ -380,7 +387,8 @@ struct MiuixLibraryLabPage {
             onLongPress: this.onLongPress,
             onMenuRename: this.onMenuRename,
             onMenuRemove: this.onMenuRemove,
-            onMenuDismiss: this.onMenuDismiss
+            onMenuDismiss: this.onMenuDismiss,
+            onSelectPage: this.onSelectPage
           }),
         sceneVersion: this.version
       })
