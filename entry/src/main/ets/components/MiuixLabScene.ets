@@ -24,6 +24,7 @@ import {
   MiuixTopAppBar
 } from '../miuix/canvas/MiuixComponents';
 import { MiuixGlyph } from '../miuix/canvas/MiuixGlyphs';
+import { MiuixGlassIconButton } from '../miuix/canvas/MiuixGlassWidgets';
 import { drawMiuixRoundRect } from '../miuix/canvas/MiuixDraw';
 import { MiuixScroll } from '../miuix/canvas/MiuixScroll';
 import { MiuixNavItemSpec, MiuixPhoneBar } from '../miuix/canvas/MiuixBars';
@@ -107,9 +108,13 @@ function buildTopBar(colors: MiuixCanvasColorScheme, title: string, canOpen: boo
     colors: colors,
     title: title,
     actions: [
-      MiuixIconButton({
+      MiuixGlassIconButton({
+        colors: colors,
         glyph: MiuixGlyph.Grid,
-        color: colors.onSurface,
+        size: 44,
+        iconSize: 24,
+        // 题目/目录变化不影响顶栏按钮背后的页面底色，因此用稳定键复用玻璃按钮缓存。
+        cacheKey: 'miuix-study-topbar-grid',
         onTap: canOpen ? onOpen : null
       })
     ]

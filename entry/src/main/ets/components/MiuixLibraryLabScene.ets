@@ -12,9 +12,9 @@ import {
   MiuixIcon,
   MiuixIconButton,
   MiuixSearchField,
-  MiuixSegmentedTabs,
   MiuixTextField
 } from '../miuix/canvas/MiuixComponents';
+import { MiuixGlassSegmentedTabs } from '../miuix/canvas/MiuixGlassWidgets';
 import { MiuixNavItemSpec, MiuixPhoneBar } from '../miuix/canvas/MiuixBars';
 import { MiuixDialog, MiuixDialogButtons } from '../miuix/canvas/MiuixDialog';
 import { MiuixMenu, MiuixMenuItemSpec } from '../miuix/canvas/MiuixMenu';
@@ -452,11 +452,13 @@ export function buildMiuixLibraryLabScene(viewport: MiuixViewport, state: MiuixL
     paddingBottom: 8,
     gap: 0,
     children: [
-      MiuixSegmentedTabs({
+      MiuixGlassSegmentedTabs({
         colors: colors,
         tabs: ['题库', '收藏'],
         selected: state.tab,
         height: 46,
+        // 顶部标签背后是静态页面底色；标签切换只改选中前景，不重建玻璃底。
+        cacheKey: 'miuix-library-segmented-tabs',
         onSelect: callbacks.onTabChange
       })
     ]
