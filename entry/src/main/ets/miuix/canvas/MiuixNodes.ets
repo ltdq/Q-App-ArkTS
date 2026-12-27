@@ -206,12 +206,17 @@ export abstract class MiuixBoxBase extends MiuixSceneNode {
 
 export interface MiuixColumnProps extends MiuixBoxStyle {
   children: MiuixSceneNode[];
+  // 0 = 左对齐，1 = 水平居中，2 = 右对齐；填满宽度的子节点不受影响。
+  alignItems?: number;
 }
 
 export class MiuixColumnNode extends MiuixBoxBase {
+  private align: number = 0;
+
   constructor(props: MiuixColumnProps) {
     super();
     this.configure(props.children, props);
+    this.align = props.alignItems ?? 0;
   }
 
   layout(env: MiuixLayoutEnv, x: number, y: number, maxWidth: number): number {
@@ -220,12 +225,27 @@ export class MiuixColumnNode extends MiuixBoxBase {
     this.width = this.preferredWidth > 0 ? Math.min(this.preferredWidth, maxWidth) : maxWidth;
     const innerWidth = Math.max(0, this.width - this.padLeft - this.padRight);
     let cursorY = y + this.padTop;
+    const childYs: number[] = [];
     for (let i = 0; i < this.children.length; i++) {
       const child = this.children[i];
+      childYs.push(cursorY);
       const childHeight = child.layout(env, x + this.padLeft, cursorY, innerWidth);
       cursorY += childHeight;
       if (i < this.children.length - 1) {
         cursorY += this.gap;
+      }
+    }
+    if (this.align !== 0) {
+      // 对固定宽度的子节点（图标等）按内宽做水平对齐；填满内宽的子节点（Text/Row）保持原宽。
+      for (let i = 0; i < this.children.length; i++) {
+        const child = this.children[i];
+        if (child.width >= innerWidth - 0.01) {
+          continue;
+        }
+        const offset = this.align === 1 ? (innerWidth - child.width) / 2 : innerWidth - child.width;
+        if (offset > 0) {
+          child.layout(env, x + this.padLeft + offset, childYs[i], child.width);
+        }
       }
     }
     const naturalHeight = cursorY - y + this.padBottom;

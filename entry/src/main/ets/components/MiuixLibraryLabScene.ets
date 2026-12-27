@@ -5,16 +5,16 @@ import {
   MiuixCanvasColorsLight
 } from '../miuix/canvas/MiuixCanvasColors';
 import { MiuixScaffold } from '../miuix/canvas/MiuixScene';
-import { MiuixColumn, MiuixRow, MiuixSpacer, MiuixText } from '../miuix/canvas/MiuixNodes';
+import { MiuixColumn, MiuixRow, MiuixText } from '../miuix/canvas/MiuixNodes';
 import {
   MiuixButtonRole,
   MiuixCard,
   MiuixIcon,
+  MiuixIconButton,
   MiuixSearchField,
-  MiuixSegmentedTabs,
-  MiuixTextField,
-  MiuixTextButton
+  MiuixTextField
 } from '../miuix/canvas/MiuixComponents';
+import { MiuixNavItemSpec, MiuixPhoneBar } from '../miuix/canvas/MiuixBars';
 import { MiuixDialog, MiuixDialogButtons } from '../miuix/canvas/MiuixDialog';
 import { MiuixMenu, MiuixMenuItemSpec } from '../miuix/canvas/MiuixMenu';
 import { MiuixGlyph } from '../miuix/canvas/MiuixGlyphs';
@@ -60,6 +60,7 @@ export interface MiuixLibraryLabState {
   menuId: string;
   menuX: number;
   menuY: number;
+  barRevision: number;
 }
 
 export interface MiuixLibraryLabCallbacks {
@@ -239,7 +240,8 @@ export function buildMiuixLibraryLabScene(viewport: MiuixViewport, state: MiuixL
     paddingLeft: MiuixSpacing.pageHorizontal,
     paddingRight: MiuixSpacing.pageHorizontal,
     paddingTop: 8,
-    paddingBottom: 28,
+    // 给底部玻璃手机栏留出滚动空间。
+    paddingBottom: 96,
     gap: MiuixSpacing.listRowGap,
     children: rows
   });
@@ -268,42 +270,38 @@ export function buildMiuixLibraryLabScene(viewport: MiuixViewport, state: MiuixL
       })
     ]
   });
-  const tabArea = MiuixColumn({
-    paddingLeft: MiuixSpacing.pageHorizontal,
-    paddingRight: MiuixSpacing.pageHorizontal,
-    paddingTop: 4,
-    paddingBottom: 8,
-    gap: 0,
-    children: [
-      MiuixSegmentedTabs({
-        colors: colors,
-        tabs: ['题库', '收藏'],
-        selected: state.tab,
-        height: 46,
-        onSelect: callbacks.onTabChange
-      })
-    ]
-  });
-  const actionArea = MiuixRow({
-    paddingLeft: MiuixSpacing.pageHorizontal,
-    paddingRight: MiuixSpacing.pageHorizontal,
-    paddingBottom: 4,
-    gap: 0,
+  const barKey = 'library-lab-bar|' + state.barRevision.toString();
+  const navItems: MiuixNavItemSpec[] = [
+    { label: '题库', glyph: MiuixGlyph.Book },
+    { label: '收藏', glyph: MiuixGlyph.Bookmark }
+  ];
+  const actionContent = MiuixRow({
+    height: 56,
     alignItems: 1,
+    gap: 0,
     children: [
-      MiuixSpacer({ flexGrow: 1 }),
-      MiuixTextButton({
-        colors: colors,
-        label: state.tab === 0 ? '导入 JSON' : '新建题单',
-        height: 36,
-        width: 120,
+      MiuixIconButton({
+        glyph: MiuixGlyph.Plus,
+        buttonSize: 56,
+        iconSize: 28,
+        color: colors.primary,
         onTap: state.tab === 0 ? callbacks.onActionImport : callbacks.onActionNewList
       })
     ]
   });
+  const bottomBar = MiuixPhoneBar({
+    colors: colors,
+    items: navItems,
+    selectedPage: state.tab,
+    onSelectPage: callbacks.onTabChange,
+    actionContent: actionContent,
+    actionWidth: 56,
+    cacheKey: barKey,
+    debugLog: true
+  });
   const page = MiuixColumn({
     gap: 0,
-    children: [searchArea, tabArea, actionArea, scroll]
+    children: [searchArea, scroll]
   });
   const pageKey = 'library-lab|' + state.tab.toString() + '|' + state.query + '|' +
     state.selectedId + '|' + state.scrollOffset.toFixed(1);
@@ -365,6 +363,7 @@ export function buildMiuixLibraryLabScene(viewport: MiuixViewport, state: MiuixL
   return MiuixScaffold({
     background: colors.surface,
     content: page,
+    bottomBar: bottomBar,
     overlay: overlay
   });
 }

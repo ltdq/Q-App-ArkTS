@@ -1,6 +1,7 @@
 import { MiuixCanvasHost } from '../miuix/canvas/MiuixCanvasHost';
 import { buildMiuixLabScene } from '../components/MiuixLabScene';
 import { MiuixSceneNode, MiuixViewport } from '../miuix/canvas/MiuixCanvasCore';
+import { KeyboardAvoidMode } from '@kit.ArkUI';
 
 @Entry
 @Component
@@ -12,6 +13,11 @@ struct MiuixLabPage {
   // 控制 Header 渐进带缓存修订号：拖动/输入期间保持不动，结束后再更新以重算一次。
   @State private headerRevision: string = 'q:|s:0';
   @State private version: number = 0;
+
+  aboutToAppear(): void {
+    // 与 Q-App 一致：键盘以 RESIZE 方式压缩视口，自绘画布与底栏随之上移。
+    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+  }
 
   private currentHeaderRevision(): string {
     if (this.searchFocused) {

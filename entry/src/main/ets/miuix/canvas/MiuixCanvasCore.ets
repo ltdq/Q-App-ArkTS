@@ -336,6 +336,8 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
     if (root === null) {
       return;
     }
+    this.pressStartX = px;
+    this.pressStartY = py;
     const target = root.pressTargetAt(px, py);
     if (target !== null && target.onLongPress !== null) {
       this.pressTarget = target;
@@ -366,9 +368,10 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
   }
 
   pointerMove(px: number, py: number): void {
-    if (this.pressActive && !this.pressMoved) {
-      if (Math.abs(px - this.pressStartX) > 5 || Math.abs(py - this.pressStartY) > 5) {
-        this.pressMoved = true;
+    // 全局触摸位移判定：即使没有启动滚动/长按，拖动后松手也不应触发点击。
+    if (!this.pressMoved && (Math.abs(px - this.pressStartX) > 5 || Math.abs(py - this.pressStartY) > 5)) {
+      this.pressMoved = true;
+      if (this.pressActive) {
         this.clearPressTimer();
       }
     }
@@ -380,6 +383,7 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
   pointerUp(px: number, py: number): void {
     this.clearPressTimer();
     const wasLong = this.pressLongFired;
+    const moved = this.pressMoved;
     this.pressTarget = null;
     this.pressActive = false;
     this.pressMoved = false;
@@ -396,7 +400,9 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
       session.up(px, py);
       return;
     }
-    this.tap(px, py);
+    if (!moved) {
+      this.tap(px, py);
+    }
   }
 
   pointerCancel(): void {

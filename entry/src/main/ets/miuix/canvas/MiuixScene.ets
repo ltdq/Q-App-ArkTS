@@ -33,6 +33,8 @@ export interface MiuixScaffoldProps {
   background: string;
   topBar?: MiuixSceneNode;
   content: MiuixSceneNode;
+  // 非模态底部 chrome（导航栏/工具栏）；节点自行定位，本槽位只负责布局/绘制/命中优先级。
+  bottomBar?: MiuixSceneNode;
   overlay?: MiuixSceneNode;
 }
 
@@ -41,6 +43,7 @@ export class MiuixScaffoldNode extends MiuixSceneNode {
   private topBar: MiuixSceneNode | undefined;
   private content: MiuixSceneNode;
   private overlay: MiuixSceneNode | undefined;
+  private bottomBar: MiuixSceneNode | undefined;
   private topBarHeight: number = 0;
 
   constructor(props: MiuixScaffoldProps) {
@@ -49,6 +52,7 @@ export class MiuixScaffoldNode extends MiuixSceneNode {
     this.topBar = props.topBar;
     this.content = props.content;
     this.overlay = props.overlay;
+    this.bottomBar = props.bottomBar;
   }
 
   layout(env: MiuixLayoutEnv, x: number, y: number, maxWidth: number): number {
@@ -61,6 +65,9 @@ export class MiuixScaffoldNode extends MiuixSceneNode {
       this.topBarHeight = this.topBar.layout(env, 0, 0, this.width);
     }
     this.content.layout(env, 0, this.topBarHeight, this.width);
+    if (this.bottomBar !== undefined) {
+      this.bottomBar.layout(env, 0, 0, this.width);
+    }
     if (this.overlay !== undefined) {
       this.overlay.layout(env, 0, 0, this.width);
     }
@@ -70,6 +77,10 @@ export class MiuixScaffoldNode extends MiuixSceneNode {
   pressTargetAt(px: number, py: number): MiuixSceneNode | null {
     if (this.overlay !== undefined) {
       return this.overlay.pressTargetAt(px, py);
+    }
+    if (this.bottomBar !== undefined && this.bottomBar.contains(px, py)) {
+      // bottomBar 覆盖区域内不向底层 content 传递长按/点击。
+      return this.bottomBar.pressTargetAt(px, py);
     }
     const contentTarget = this.content.pressTargetAt(px, py);
     if (contentTarget !== null) {
@@ -85,6 +96,10 @@ export class MiuixScaffoldNode extends MiuixSceneNode {
     // 打开 overlay 时它是模态层：即使 overlay 不捕获拖动，也不能把会话漏给底层页面。
     if (this.overlay !== undefined) {
       return this.overlay.beginPointer(px, py);
+    }
+    if (this.bottomBar !== undefined && this.bottomBar.contains(px, py)) {
+      // bottomBar 覆盖区域内不允许启动底层滚动/拖动；点击仍在 Up 时走 tapAt。
+      return this.bottomBar.beginPointer(px, py);
     }
     if (this.content.contains(px, py)) {
       const contentSession = this.content.beginPointer(px, py);
@@ -104,6 +119,9 @@ export class MiuixScaffoldNode extends MiuixSceneNode {
       this.overlay.collectInputs(out);
       return;
     }
+    if (this.bottomBar !== undefined) {
+      this.bottomBar.collectInputs(out);
+    }
     this.content.collectInputs(out);
     if (this.topBar !== undefined) {
       this.topBar.collectInputs(out);
@@ -115,6 +133,9 @@ export class MiuixScaffoldNode extends MiuixSceneNode {
       return false;
     }
     if (!this.content.isDirectSafe(env)) {
+      return false;
+    }
+    if (this.bottomBar !== undefined && !this.bottomBar.isDirectSafe(env)) {
       return false;
     }
     if (this.topBar !== undefined && !this.topBar.isDirectSafe(env)) {
@@ -132,6 +153,9 @@ export class MiuixScaffoldNode extends MiuixSceneNode {
       this.topBar.paint(env);
     }
     this.content.paint(env);
+    if (this.bottomBar !== undefined) {
+      this.bottomBar.paint(env);
+    }
     if (this.overlay !== undefined) {
       this.overlay.paint(env);
     }
@@ -156,6 +180,10 @@ export class MiuixScaffoldNode extends MiuixSceneNode {
 
   tapAt(px: number, py: number): boolean {
     if (this.overlay !== undefined && this.overlay.tapAt(px, py)) {
+      return true;
+    }
+    if (this.bottomBar !== undefined && this.bottomBar.contains(px, py)) {
+      this.bottomBar.tapAt(px, py);
       return true;
     }
     if (this.content.tapAt(px, py)) {

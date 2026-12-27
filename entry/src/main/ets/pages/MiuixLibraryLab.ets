@@ -1,6 +1,7 @@
 import { MiuixCanvasHost } from '../miuix/canvas/MiuixCanvasHost';
 import { buildMiuixLibraryLabScene } from '../components/MiuixLibraryLabScene';
 import { MiuixSceneNode, MiuixViewport } from '../miuix/canvas/MiuixCanvasCore';
+import { KeyboardAvoidMode } from '@kit.ArkUI';
 
 @Entry
 @Component
@@ -16,11 +17,23 @@ struct MiuixLibraryLabPage {
   @State private menuId: string = '';
   @State private menuX: number = 0;
   @State private menuY: number = 0;
+  // 底部玻璃手机栏的背景缓存修订：滚动结束/搜索失焦/切 Tab/选项变化后递增一次，
+  // 输入与拖动期间保持旧背景以维持直写帧。
+  @State private barRevision: number = 0;
   @State private version: number = 0;
 
+  aboutToAppear(): void {
+    // 与 Q-App 一致：键盘以 RESIZE 方式压缩视口，自绘画布与底栏随之上移。
+    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+  }
+
   private onTabChange = (index: number): void => {
+    if (index === this.tab) {
+      return;
+    }
     this.tab = index;
     this.scrollOffset = 0;
+    this.barRevision++;
     this.version++;
   };
 
@@ -46,11 +59,13 @@ struct MiuixLibraryLabPage {
       return;
     }
     this.searchFocused = false;
+    this.barRevision++;
     this.version++;
   };
 
   private onSelect = (id: string): void => {
     this.selectedId = id;
+    this.barRevision++;
     this.version++;
   };
 
@@ -60,7 +75,8 @@ struct MiuixLibraryLabPage {
   };
 
   private onScrollEnd = (): void => {
-    // 演示页没有渐进玻璃 Header，无需额外刷新；保留回调接口。
+    this.barRevision++;
+    this.version++;
   };
 
   private onActionImport = (): void => {
@@ -127,6 +143,7 @@ struct MiuixLibraryLabPage {
   private onMenuSelect = (id: string): void => {
     this.selectedId = id;
     this.menuId = '';
+    this.barRevision++;
     this.version++;
   };
 
@@ -153,7 +170,8 @@ struct MiuixLibraryLabPage {
             dialogFocused: this.dialogFocused,
             menuId: this.menuId,
             menuX: this.menuX,
-            menuY: this.menuY
+            menuY: this.menuY,
+            barRevision: this.barRevision
           }, {
             onTabChange: this.onTabChange,
             onQueryChange: this.onQueryChange,
