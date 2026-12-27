@@ -1,6 +1,6 @@
 # Miuix 纯 ArkTS 自绘引擎（开发中）
 
-> 状态：**第一阶段（节点布局内核 + 手绘模糊 + BottomSheet 垂直切片 + 点击/拖动/重绘闭环 + 缓存直写快路径 + 输入法桥 + Sheet 列表滚动）**。旧的 ArkUI `miuix/` 组件层仍是 Q-App 默认实现；新引擎在 `MiuixLabAbility` 中独立验证，尚未替换应用页面。
+> 状态：**第一阶段（节点布局内核 + 手绘模糊 + BottomSheet 垂直切片 + 点击/拖动/重绘闭环 + 缓存直写快路径 + 输入法桥 + Sheet 列表滚动 + 自绘基础组件层）**。旧的 ArkUI `miuix/` 组件层仍是 Q-App 默认实现；新引擎在 `MiuixLabAbility` 中独立验证，尚未替换应用页面。
 > 目标：创建名为 `miuix` 的纯 ArkTS 自绘组件库，沿用 MiuiX 的声明式 Scaffold/Surface/主题/token 脚手架；所有玻璃、模糊与渐进模糊由自己的代码绘制，不调用系统模糊/材质/着色器 API。最终全量迁移 Q-App。
 
 ## 1. 为什么不用系统模糊 / ArkTS 有没有 AGSL
@@ -24,6 +24,8 @@ miuix/canvas/
   MiuixCanvasCore.ets     MiuixSceneNode 基类、Viewport、MiuixBackdrop、离屏渲染器
   MiuixScene.ets          声明式脚手架：MiuixScaffold(topBar/content/overlay) + MiuixPaint
   MiuixNodes.ets          声明式节点：Column/Row/Text/Spacer/Draw/Stack 与布局/命中
+  MiuixGlyphs.ets         自绘图标：24×24 单位网格的 Search/Close/Grid/Bookmark/Check 等 18 个 glyph
+  MiuixComponents.ets     自绘基础组件：Surface/Card/Icon/IconButton/Divider/RadioButton/Checkbox/Button/TextButton/SearchField/TopAppBar/SegmentedTabs
   MiuixGlassSheet.ets     手绘 Glass BottomSheet（玻璃底 + Header 渐进模糊）
   MiuixBlur.ets           手绘模糊：可分离盒式模糊、降采样、多级渐进模糊、alpha 淡出
   MiuixDraw.ets           圆角路径、字体、逐字换行、多行绘制等公共绘制工具
@@ -38,6 +40,7 @@ pages/MiuixLab.ets + entryability/MiuixLabAbility.ets  独立实验入口
 - 节点拿到 `MiuixCanvasEnv`（`ctx` 为 `CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D`），不直接接触宿主。
 - **指针会话**：`Renderer.pointerDown` 会调用 `root.beginPointer` 让节点优先捕获拖动；捕获后 Move/Up 不再走 `tapAt`，由会话自行决定滚动或点击；未捕获时 Up 仍按原点击路径派发。宿主 Canvas 已把 Down/Move/Up/Cancel 全量交给渲染器。`MiuixScaffold` 在 overlay 模态打开时只把会话交给 overlay，防止拖动穿透到底层页面。
 - **Sheet 列表滚动**：`MiuixGlassSheet` 在 Header 下方、Sheet 底边以上的区域捕获纵向拖动，回传 `onScroll(offset)`；拖动超过 5vp 阈值才算滚动，未移动则把 Up 当作内容点击。滚动范围由 Header 高度 + 内容高度 - Sheet 高度限制；内容在 Sheet 圆角路径内裁剪，因此行会滑入 Header 下方。当前未做惯性滑动，滚动入口仍是 GlassSheet 内部逻辑（尚未抽出通用 ScrollNode）。
+- **组件层**：`MiuixSurface` 默认消费 `cardFill`/`MiuixShape.card`/`glassStroke`；`MiuixCard` 在 Surface 上补卡片内边距；`MiuixIcon`/`MiuixIconButton` 在手绘 glyph 上提供尺寸/命中；`MiuixRadioButton`、`MiuixCheckbox`、`MiuixDivider`、`MiuixButton`/`MiuixTextButton`、`MiuixSearchField`、`MiuixTopAppBar`、`MiuixSegmentedTabs` 均基于同一节点树与调色板。需要背景色的容器在构建时显式传 `colors`（当前 Scene 构建在布局之前，尚无 CompositionLocal 式主题注入）；图标/单选/搜索框在绘制时从 `env.colors` 取主题色。
 - **输入法桥**：场景节点可声明输入区域（`MiuixInputArea`），布局后由 `collectInputs` 把矩形与状态收集给宿主；宿主在 Canvas 上方按相同 vp 坐标叠一个 `opacity(0)` 的原生 `TextInput` 承接聚焦、IME、键盘与提交，自绘节点仍负责文字/边框/占位符的全部视觉。输入回调回到页面 `@State`，再经 `sceneVersion` 重绘。原生输入框关闭/移出时隐藏键盘；选择、光标与无障碍语义尚未由自绘层接管。
 - `MiuixScaffold` 保留 MiuiX 的槽位模型（topBar/content/overlay）。节点已改为声明式/有布局的 `MiuixColumn/Row/Text/Spacer/Draw/Stack`，不再依赖 painter 回调整理页面；玻璃 Sheet 接收声明式 `header/content` 节点。布局在 vp 坐标系，文本在密度缩放的测量上下文中测量与换行。
 - 交互：Renderer 做层次化 `tapAt` 命中分发；Host 的 Canvas `.onTouch` 在 Up 时派发。实验页中点击 Sheet 关闭按钮或遮罩收起、点击顶栏目录图标重新打开；`@State` 变化通过 Host `sceneVersion` 触发场景重建与重绘。
@@ -50,11 +53,11 @@ pages/MiuixLab.ets + entryability/MiuixLabAbility.ets  独立实验入口
 - 实验入口：构建安装后执行
   `hdc -t 127.0.0.1:5555 shell aa start -a MiuixLabAbility -b org.cy.qna`
   默认 `EntryAbility` 不受影响。
-- 画面（全部由声明式节点构成）：手绘模拟学习页（顶栏标题、书签/目录图标、题卡、选项卡）→ Sheet 打开时先画 scrim，回读 Sheet 区域做手绘玻璃底（60vp 材料模糊意图、`sheetFill` 着色、圆角/描边/顶部高光）；列表内容进入 Header 下方后回读 Header 带，做渐进模糊（32vp 最强、24vp overhang 近似），再画 Header 前景。Header 由节点构成标题、关闭按钮、搜索框；列表节点包含当前标签。
+- 画面（全部由声明式节点构成，实验页已改用新组件层）：手绘模拟学习页（`MiuixTopAppBar` + 书签/目录 `MiuixIconButton`、`MiuixCard` 题卡与选项卡、`MiuixDivider` 行分隔、`MiuixRadioButton`）→ Sheet 打开时先画 scrim，回读 Sheet 区域做手绘玻璃底（60vp 材料模糊意图、`sheetFill` 着色、圆角/描边/顶部高光）；列表内容进入 Header 下方后回读 Header 带，做渐进模糊（32vp 最强、24vp overhang 近似），再画 Header 前景。Header 由节点构成标题、关闭按钮、搜索框；列表节点包含当前标签。
 - 交互：Sheet 打开时点击关闭按钮（38vp 命中区）或遮罩关闭；关闭后点击顶栏目录图标（44vp）打开。点击事件由自绘节点树命中并消费，ArkUI 只处理 Canvas 的触摸事件。
-- 搜索：搜索框由 Stack（自绘背景/放大镜/文字）+ 透明原生 TextInput 叠层组成；输入时页面实时过滤目录（无匹配时显示空状态），聚焦时自绘边框变为主色。输入期间 Header 的渐进带使用固定修订键（`contentRevision='search-editing'`），失焦后按最终查询重算，避免每次按键都回退离屏重做渐进模糊。
+- 搜索：搜索框由复用组件 `MiuixSearchField`（Stack：自绘背景/放大镜/文字 + 透明原生 TextInput 叠层）组成；输入时页面实时过滤目录（无匹配时显示空状态），聚焦时自绘边框变为主色。输入期间 Header 的渐进带使用固定修订键（`contentRevision='search-editing'`），失焦后按最终查询重算，避免每次按键都回退离屏重做渐进模糊。
 - 滚动：初始列表 10 条题目；在 Header 下方拖动可纵向滚动，行滑入 Header 下方后被渐进带虚化。拖动期间 Header 修订键保持不变，热帧继续直写（实测 11–15ms/帧）；松手后 `onScrollEnd` 更新修订键，离屏重建一次 Header 渐进带（实测约 150–165ms），随后回到直写。拖动开始处如果落在标题/搜索区域，不会启动列表滚动，关闭与搜索仍走各自输入/点击路径；搜索文本真正变化时列表回到顶部。
-- 实验帧：`captures/arkts/latest/miuix-canvas-lab-final.jpeg`（节点版打开）、`miuix-canvas-lab-open.jpeg` / `miuix-canvas-lab-closed.jpeg`；根目录 `docs/miuix-canvas.md` 与本文件记录参数。
+- 实验帧：`captures/arkts/latest/miuix-canvas-lab-final.jpeg`（节点版打开）、`miuix-canvas-components-open.jpeg` / `miuix-canvas-components-study.jpeg` / `miuix-canvas-components-search.jpeg`；根目录 `docs/miuix-canvas.md` 与本文件记录参数。
 - 以 1280×2832、density 3.5 模拟器（Canvas 实际 1280×2597，`downsample=8`、2 次盒式模糊、3 层渐进）：
   - 首次打开 Sheet（无缓存）：base capture≈28ms、blur≈87ms、放大并裁成全分辨率蒙版位图≈81ms；header capture≈6ms、blur≈67ms、全分辨率构建≈19ms；整帧 render≈397ms。
   - 关闭 Sheet 后重绘：整帧 render≈20ms（旧离屏路径）。
@@ -70,8 +73,9 @@ pages/MiuixLab.ets + entryability/MiuixLabAbility.ets  独立实验入口
 
 ## 4. 下一阶段（按顺序）
 
-1. 性能收尾：预热玻璃缓存、滚动时仅重算 Header 带、减少首帧 375ms；建立帧耗时回归断言与阈值（直写已落地）。
-2. 渲染内核补全：通用 ScrollNode/惯性、按压反馈、无障碍语义与自绘光标/选区；Surface/Card 等组件。
+1. 组件与页面迁移：先用新组件层重做题库/收藏页（`MiuixSearchField`、`MiuixSegmentedTabs`、目录行与空态），再接学习页与弹层；缺失组件按现有页面逐个补齐。
+2. 渲染内核补全：通用 ScrollNode/惯性、按压反馈、长按菜单、无障碍语义与自绘光标/选区。
+3. 性能收尾：预热玻璃缓存、滚动时仅重算 Header 带、减少首帧 375ms；建立帧耗时回归断言与阈值（直写已落地）。
 3. 组件迁移：`Surface`、`Card`、`Button`、`TextField`、`NavigationBar`、`Sheet`、`Popup`、侧栏等逐一改为自绘节点，并保留 ArkUI 文本输入/IME 与语义桥。
 4. Q&A 页面迁移：学习页/题库/目录/收藏/侧栏/宽屏逐页替换；旧 `miuix/` 作为对照保留到功能对齐。
 5. 验证、文档、推送与可复现的自动断言（禁止系统 blur API 的 grep 检查、性能门槛、关键截图）。

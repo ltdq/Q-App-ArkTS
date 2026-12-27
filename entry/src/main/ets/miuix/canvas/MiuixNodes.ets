@@ -309,6 +309,8 @@ export interface MiuixTextProps {
   lineHeight?: number;
   maxLines?: number;
   flexGrow?: number;
+  // 0 = 左对齐，1 = 居中，2 = 右对齐（vp 宽度内）。
+  textAlign?: number;
 }
 
 export class MiuixTextNode extends MiuixSceneNode {
@@ -318,6 +320,7 @@ export class MiuixTextNode extends MiuixSceneNode {
   private color: string;
   private lineHeight: number;
   private maxLines: number;
+  private textAlign: number;
   private lines: string[] = [];
 
   constructor(props: MiuixTextProps) {
@@ -329,6 +332,7 @@ export class MiuixTextNode extends MiuixSceneNode {
     this.lineHeight = props.lineHeight ?? 0;
     this.maxLines = props.maxLines ?? 0;
     this.flexGrow = props.flexGrow ?? 0;
+    this.textAlign = props.textAlign ?? 0;
   }
 
   private style(): MiuixDrawTextStyle {
@@ -367,9 +371,18 @@ export class MiuixTextNode extends MiuixSceneNode {
     ctx.font = miuixFont(this.fontSize, this.fontWeight);
     ctx.fillStyle = this.color;
     ctx.textBaseline = 'top';
-    ctx.textAlign = 'left';
+    let tx = this.x;
+    if (this.textAlign === 1) {
+      ctx.textAlign = 'center';
+      tx = this.x + this.width / 2;
+    } else if (this.textAlign === 2) {
+      ctx.textAlign = 'right';
+      tx = this.x + this.width;
+    } else {
+      ctx.textAlign = 'left';
+    }
     for (let i = 0; i < this.lines.length; i++) {
-      ctx.fillText(this.lines[i], this.x, this.y + i * lineHeight);
+      ctx.fillText(this.lines[i], tx, this.y + i * lineHeight);
     }
     ctx.restore();
   }

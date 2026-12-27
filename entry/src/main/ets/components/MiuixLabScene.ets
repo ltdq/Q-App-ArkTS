@@ -1,10 +1,4 @@
-import {
-  MiuixCanvasEnv,
-  MiuixCornerRadii,
-  MiuixDrawingContext,
-  MiuixSceneNode,
-  MiuixViewport
-} from '../miuix/canvas/MiuixCanvasCore';
+import { MiuixCanvasEnv, MiuixCornerRadii, MiuixSceneNode, MiuixViewport } from '../miuix/canvas/MiuixCanvasCore';
 import {
   MiuixCanvasColorScheme,
   MiuixCanvasColorsDark,
@@ -16,13 +10,19 @@ import {
   MiuixColumn,
   MiuixDraw,
   MiuixDrawNode,
-  MiuixDrawPainter,
-  MiuixInputArea,
   MiuixRow,
   MiuixSpacer,
-  MiuixStack,
   MiuixText
 } from '../miuix/canvas/MiuixNodes';
+import {
+  MiuixCard,
+  MiuixDivider,
+  MiuixIconButton,
+  MiuixRadioButton,
+  MiuixSearchField,
+  MiuixTopAppBar
+} from '../miuix/canvas/MiuixComponents';
+import { MiuixGlyph } from '../miuix/canvas/MiuixGlyphs';
 import { drawMiuixRoundRect } from '../miuix/canvas/MiuixDraw';
 import {
   MiuixAppTokens,
@@ -58,148 +58,30 @@ function cardRadius(radius: number): MiuixCornerRadii {
   return corners;
 }
 
-function circle(ctx: MiuixDrawingContext, cx: number, cy: number, radius: number): void {
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2, false);
-}
-
-function drawBookmarkButton(env: MiuixCanvasEnv, node: MiuixDrawNode): void {
-  const ctx = env.ctx;
-  const cx = node.x + node.width / 2;
-  const cy = node.y + node.height / 2;
-  ctx.save();
-  ctx.strokeStyle = env.colors.onSurface;
-  ctx.lineWidth = 2;
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(cx - 7, cy - 10);
-  ctx.lineTo(cx + 7, cy - 10);
-  ctx.lineTo(cx + 7, cy + 10);
-  ctx.lineTo(cx, cy + 5);
-  ctx.lineTo(cx - 7, cy + 10);
-  ctx.closePath();
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawGridButton(env: MiuixCanvasEnv, node: MiuixDrawNode): void {
-  const ctx = env.ctx;
-  const cx = node.x + node.width / 2;
-  const cy = node.y + node.height / 2;
-  ctx.save();
-  ctx.fillStyle = env.colors.onSurface;
-  const size = 7;
-  const gap = 3;
-  for (let row = 0; row < 2; row++) {
-    for (let col = 0; col < 2; col++) {
-      const x = cx - size - gap / 2 + col * (size + gap);
-      const y = cy - size - gap / 2 + row * (size + gap);
-      ctx.fillRect(x, y, size, size);
-    }
-  }
-  ctx.restore();
-}
-
-function drawCloseButton(env: MiuixCanvasEnv, node: MiuixDrawNode): void {
-  const ctx = env.ctx;
-  const cx = node.x + node.width / 2;
-  const cy = node.y + node.height / 2;
-  const radius = Math.min(node.width, node.height) / 2;
-  ctx.save();
-  circle(ctx, cx, cy, radius);
-  ctx.fillStyle = env.colors.cardFill;
-  ctx.fill();
-  ctx.strokeStyle = env.colors.glassStroke;
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.strokeStyle = env.colors.onSurface;
-  ctx.lineWidth = 2;
-  ctx.lineCap = 'round';
-  const offset = 7;
-  ctx.beginPath();
-  ctx.moveTo(cx - offset, cy - offset);
-  ctx.lineTo(cx + offset, cy + offset);
-  ctx.moveTo(cx + offset, cy - offset);
-  ctx.lineTo(cx - offset, cy + offset);
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawSearchIcon(env: MiuixCanvasEnv, node: MiuixDrawNode): void {
-  const ctx = env.ctx;
-  const cx = node.x + node.width / 2;
-  const cy = node.y + node.height / 2;
-  ctx.save();
-  ctx.strokeStyle = env.colors.onSurfaceVariantSummary;
-  ctx.lineWidth = 2;
-  ctx.lineCap = 'round';
-  circle(ctx, cx - 1, cy - 1, 6);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(cx + 4, cy + 4);
-  ctx.lineTo(cx + 9, cy + 9);
-  ctx.stroke();
-  ctx.restore();
-}
-
 function drawDragHandle(env: MiuixCanvasEnv, node: MiuixDrawNode): void {
   drawMiuixRoundRect(env.ctx, node.x, node.y, node.width, node.height, cardRadius(2),
     env.colors.onSurfaceVariantActions, null, 0);
 }
 
-function radioPainter(selected: boolean): MiuixDrawPainter {
-  return (env: MiuixCanvasEnv, node: MiuixDrawNode): void => {
-    const ctx = env.ctx;
-    const cx = node.x + node.width / 2;
-    const cy = node.y + node.height / 2;
-    ctx.save();
-    circle(ctx, cx, cy, 9);
-    ctx.strokeStyle = selected ? env.colors.primary : env.colors.onSurfaceVariantSummary;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    if (selected) {
-      circle(ctx, cx, cy, 4);
-      ctx.fillStyle = env.colors.primary;
-      ctx.fill();
-    }
-    ctx.restore();
-  };
-}
-
 function buildTopBar(colors: MiuixCanvasColorScheme, onOpen: () => void): MiuixSceneNode {
-  return MiuixRow({
-    height: 56,
-    alignItems: 1,
-    paddingLeft: MiuixSpacing.topBarHorizontal,
-    paddingRight: MiuixSpacing.topBarHorizontal,
-    gap: 0,
-    children: [
-      MiuixText({
-        text: 'sample',
-        fontSize: MiuixTypography.title3.size,
-        fontWeight: 500,
-        color: colors.onSurface,
-        lineHeight: 28,
-        flexGrow: 1
-      }),
-      MiuixDraw({ width: 44, height: 44, painter: drawBookmarkButton }),
-      MiuixDraw({ width: 44, height: 44, painter: drawGridButton, onTap: onOpen })
+  return MiuixTopAppBar({
+    colors: colors,
+    title: 'sample',
+    actions: [
+      MiuixIconButton({ glyph: MiuixGlyph.Bookmark, color: colors.onSurface }),
+      MiuixIconButton({ glyph: MiuixGlyph.Grid, color: colors.onSurface, onTap: onOpen })
     ]
   });
 }
 
 function buildQuestionCard(colors: MiuixCanvasColorScheme): MiuixSceneNode {
-  return MiuixColumn({
+  return MiuixCard({
+    colors: colors,
     paddingTop: MiuixSpacing.cardPaddingTop,
     paddingBottom: MiuixSpacing.cardPaddingBottom,
     paddingLeft: MiuixSpacing.cardPaddingHorizontal,
     paddingRight: MiuixSpacing.cardPaddingHorizontal,
     gap: 8,
-    backgroundColor: colors.cardFill,
-    cornerRadius: MiuixShape.card,
-    borderColor: colors.glassStroke,
-    borderWidth: 1,
-    clip: true,
     children: [
       MiuixText({
         text: '存储器连接',
@@ -249,7 +131,7 @@ function buildOptionsCard(colors: MiuixCanvasColorScheme): MiuixSceneNode {
           maxLines: 1,
           flexGrow: 1
         }),
-        MiuixDraw({ width: 28, height: 28, painter: radioPainter(selected) })
+        MiuixRadioButton({ selected: selected })
       ]
     }));
   }
@@ -314,46 +196,18 @@ function buildSheetHeader(colors: MiuixCanvasColorScheme, query: string, searchF
             maxLines: 1,
             flexGrow: 1
           }),
-          MiuixDraw({ width: 38, height: 38, painter: drawCloseButton, onTap: onClose })
+          MiuixIconButton({ glyph: MiuixGlyph.Close, buttonSize: 38, iconSize: 18, backgroundColor: colors.cardFill, borderColor: colors.glassStroke, borderWidth: 1, onTap: onClose })
         ]
       }),
-      MiuixStack({
-        height: 44,
-        backgroundColor: colors.searchFieldFill,
-        cornerRadius: MiuixShape.textField,
-        borderColor: searchFocused ? colors.primary : undefined,
-        borderWidth: searchFocused ? 1.5 : 0,
-        clip: true,
-        children: [
-          MiuixRow({
-            height: 44,
-            alignItems: 1,
-            paddingLeft: 12,
-            paddingRight: 12,
-            gap: 8,
-            children: [
-              MiuixDraw({ width: 24, height: 24, painter: drawSearchIcon }),
-              MiuixText({
-                text: query.length > 0 ? query : '搜索',
-                fontSize: MiuixTypography.body1.size,
-                fontWeight: 400,
-                color: query.length > 0 ? colors.onSurface : colors.onSurfaceVariantSummary,
-                lineHeight: 22,
-                maxLines: 1,
-                flexGrow: 1
-              })
-            ]
-          }),
-          MiuixInputArea({
-            id: 'miuix-lab-search',
-            text: query,
-            placeholder: '搜索',
-            height: 44,
-            onChange: onQueryChange,
-            onFocus: onSearchFocus,
-            onBlur: onSearchBlur
-          })
-        ]
+      MiuixSearchField({
+        colors: colors,
+        id: 'miuix-lab-search',
+        value: query,
+        placeholder: '搜索',
+        focused: searchFocused,
+        onChange: onQueryChange,
+        onFocus: onSearchFocus,
+        onBlur: onSearchBlur
       })
     ]
   });
@@ -388,17 +242,13 @@ function buildDirectoryRows(colors: MiuixCanvasColorScheme, query: string): Miui
         maxLines: 1
       }));
     }
-    cards.push(MiuixColumn({
+    cards.push(MiuixCard({
+      colors: colors,
       paddingTop: 14,
       paddingBottom: 14,
       paddingLeft: 14,
       paddingRight: 14,
       gap: 6,
-      backgroundColor: colors.cardFill,
-      cornerRadius: MiuixShape.card,
-      borderColor: colors.glassStroke,
-      borderWidth: 1,
-      clip: true,
       children: [
         MiuixRow({ alignItems: 1, gap: 8, children: titleChildren }),
         MiuixText({
@@ -413,16 +263,12 @@ function buildDirectoryRows(colors: MiuixCanvasColorScheme, query: string): Miui
     }));
   }
   if (cards.length === 0) {
-    cards.push(MiuixColumn({
+    cards.push(MiuixCard({
+      colors: colors,
       paddingTop: 56,
       paddingBottom: 28,
       paddingLeft: 16,
       paddingRight: 16,
-      backgroundColor: colors.cardFill,
-      cornerRadius: MiuixShape.card,
-      borderColor: colors.glassStroke,
-      borderWidth: 1,
-      clip: true,
       children: [
         MiuixText({
           text: '没有找到匹配的题目',
