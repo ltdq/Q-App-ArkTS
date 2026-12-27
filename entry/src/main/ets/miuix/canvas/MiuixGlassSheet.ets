@@ -272,6 +272,13 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
     this.props.content.collectInputs(out);
   }
 
+  pressTargetAt(px: number, py: number): MiuixSceneNode | null {
+    if (py <= this.sheetTop + this.props.headerHeight) {
+      return this.props.header.pressTargetAt(px, py);
+    }
+    return this.props.content.pressTargetAt(px, py);
+  }
+
   // 列表区域：只在 Header 下方、Sheet 底部以上捕获拖动，Header 按钮仍走点击路径。
   beginPointer(px: number, py: number): MiuixPointerSession | null {
     if (this.props.onScroll == null || this.maxScroll <= 0) {

@@ -182,6 +182,13 @@ export class MiuixDialogNode extends MiuixSceneNode {
     this.card.collectInputs(out);
   }
 
+  pressTargetAt(px: number, py: number): MiuixSceneNode | null {
+    if (this.card.contains(px, py)) {
+      return this.card.pressTargetAt(px, py);
+    }
+    return null;
+  }
+
   beginPointer(px: number, py: number): MiuixPointerSession | null {
     // 模态：卡片内可捕获拖动/长按，卡片外返回空；Up 仍走 tapAt→root 的模态路由。
     if (this.card.contains(px, py)) {

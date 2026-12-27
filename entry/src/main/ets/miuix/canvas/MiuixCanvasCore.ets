@@ -85,6 +85,7 @@ export class MiuixLayoutBox {
   preferredHeight: number = 0;
   flexGrow: number = 0;
   onTap: (() => void) | null = null;
+  onLongPress: ((px: number, py: number) => void) | null = null;
 
   contains(px: number, py: number): boolean {
     return px >= this.x && px <= this.x + this.width && py >= this.y && py <= this.y + this.height;
@@ -135,6 +136,14 @@ export abstract class MiuixSceneNode extends MiuixLayoutBox {
 
   // 返回需要捕获后续 Move/Up 的会话（滚动、拖拽等）；默认不捕获。
   beginPointer(px: number, py: number): MiuixPointerSession | null {
+    return null;
+  }
+
+  // 长按目标：最深层的、拥有 onLongPress 的节点；容器需按模态/裁剪关系重写。
+  pressTargetAt(px: number, py: number): MiuixSceneNode | null {
+    if (this.onLongPress !== null && this.contains(px, py)) {
+      return this;
+    }
     return null;
   }
 
@@ -200,6 +209,13 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
   private activeCtx: MiuixDrawingContext | null = null;
   private directMode: boolean = false;
   private pointerSession: MiuixPointerSession | null = null;
+  private pressTarget: MiuixSceneNode | null = null;
+  private pressStartX: number = 0;
+  private pressStartY: number = 0;
+  private pressTimer: number = -1;
+  private pressActive: boolean = false;
+  private pressMoved: boolean = false;
+  private pressLongFired: boolean = false;
 
   // 渲染顺序：整棵场景树先画到离屏 Canvas，节点可在绘制中回读像素做手绘玻璃；
   // 最后一次性把结果贴到 ArkUI Canvas 上。
@@ -294,8 +310,24 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
     return out;
   }
 
-  // 触摸按下：允许节点捕获拖动会话。Captured session 期间 Up 不再触发 tapAt，由会话自行判断。
+  private clearPressTimer(): void {
+    if (this.pressTimer >= 0) {
+      clearTimeout(this.pressTimer);
+      this.pressTimer = -1;
+    }
+  }
+
+  private resetPress(): void {
+    this.clearPressTimer();
+    this.pressTarget = null;
+    this.pressActive = false;
+    this.pressMoved = false;
+    this.pressLongFired = false;
+  }
+
+  // 触摸按下：同时建立点击/长按目标与拖动会话。移动超过阈值先取消长按；长按触发后取消拖动并吞掉本次 Up。
   pointerDown(px: number, py: number): void {
+    this.resetPress();
     if (this.pointerSession !== null) {
       this.pointerSession.cancel();
       this.pointerSession = null;
@@ -304,18 +336,62 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
     if (root === null) {
       return;
     }
+    const target = root.pressTargetAt(px, py);
+    if (target !== null && target.onLongPress !== null) {
+      this.pressTarget = target;
+      this.pressActive = true;
+      this.pressStartX = px;
+      this.pressStartY = py;
+      const startX = px;
+      const startY = py;
+      this.pressTimer = setTimeout((): void => {
+        this.pressTimer = -1;
+        if (!this.pressActive || this.pressMoved || this.pressLongFired) {
+          return;
+        }
+        this.pressLongFired = true;
+        if (this.pointerSession !== null) {
+          const session = this.pointerSession;
+          this.pointerSession = null;
+          session.cancel();
+        }
+        if (target.onLongPress !== null) {
+          target.onLongPress(startX, startY);
+        }
+      }, 450);
+    } else {
+      this.pressTarget = null;
+    }
     this.pointerSession = root.beginPointer(px, py);
   }
 
   pointerMove(px: number, py: number): void {
+    if (this.pressActive && !this.pressMoved) {
+      if (Math.abs(px - this.pressStartX) > 5 || Math.abs(py - this.pressStartY) > 5) {
+        this.pressMoved = true;
+        this.clearPressTimer();
+      }
+    }
     if (this.pointerSession !== null) {
       this.pointerSession.move(px, py);
     }
   }
 
   pointerUp(px: number, py: number): void {
+    this.clearPressTimer();
+    const wasLong = this.pressLongFired;
+    this.pressTarget = null;
+    this.pressActive = false;
+    this.pressMoved = false;
+    this.pressLongFired = false;
     const session = this.pointerSession;
     this.pointerSession = null;
+    if (wasLong) {
+      if (session !== null) {
+        session.cancel();
+      }
+      return;
+    }
     if (session !== null) {
       session.up(px, py);
       return;
@@ -324,6 +400,7 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
   }
 
   pointerCancel(): void {
+    this.resetPress();
     const session = this.pointerSession;
     this.pointerSession = null;
     if (session !== null) {

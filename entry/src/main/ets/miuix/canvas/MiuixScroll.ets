@@ -84,6 +84,13 @@ export class MiuixScrollNode extends MiuixSceneNode {
     return this.props.content.tapAt(px, py);
   }
 
+  pressTargetAt(px: number, py: number): MiuixSceneNode | null {
+    if (this.contains(px, py)) {
+      return this.props.content.pressTargetAt(px, py);
+    }
+    return null;
+  }
+
   beginPointer(px: number, py: number): MiuixPointerSession | null {
     if (this.props.onScroll == null || this.maxScroll() <= 0 || !this.contains(px, py)) {
       return null;

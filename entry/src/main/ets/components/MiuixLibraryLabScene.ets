@@ -16,6 +16,7 @@ import {
   MiuixTextButton
 } from '../miuix/canvas/MiuixComponents';
 import { MiuixDialog, MiuixDialogButtons } from '../miuix/canvas/MiuixDialog';
+import { MiuixMenu, MiuixMenuItemSpec } from '../miuix/canvas/MiuixMenu';
 import { MiuixGlyph } from '../miuix/canvas/MiuixGlyphs';
 import { MiuixScroll } from '../miuix/canvas/MiuixScroll';
 import { Bank } from '../model/Models';
@@ -56,6 +57,9 @@ export interface MiuixLibraryLabState {
   dialogMode: number;
   dialogName: string;
   dialogFocused: boolean;
+  menuId: string;
+  menuX: number;
+  menuY: number;
 }
 
 export interface MiuixLibraryLabCallbacks {
@@ -73,6 +77,9 @@ export interface MiuixLibraryLabCallbacks {
   onDialogNameChange: (text: string) => void;
   onDialogFocus: () => void;
   onDialogBlur: () => void;
+  onLongPress: (id: string, px: number, py: number) => void;
+  onMenuSelect: (id: string) => void;
+  onMenuDismiss: () => void;
 }
 
 function matchesQuery(name: string, query: string): boolean {
@@ -122,6 +129,9 @@ function buildBankCard(colors: MiuixCanvasColorScheme, bank: Bank, active: boole
     gap: 0,
     onTap: (): void => {
       callbacks.onSelect(bank.id);
+    },
+    onLongPress: (px: number, py: number): void => {
+      callbacks.onLongPress(bank.id, px, py);
     },
     children: [
       MiuixRow({
@@ -295,8 +305,29 @@ export function buildMiuixLibraryLabScene(viewport: MiuixViewport, state: MiuixL
     gap: 0,
     children: [searchArea, tabArea, actionArea, scroll]
   });
+  const pageKey = 'library-lab|' + state.tab.toString() + '|' + state.query + '|' +
+    state.selectedId + '|' + state.scrollOffset.toFixed(1);
   let overlay: MiuixSceneNode | undefined = undefined;
-  if (state.dialogMode > 0) {
+  if (state.menuId.length > 0) {
+    const items: MiuixMenuItemSpec[] = [
+      {
+        label: '设为当前',
+        glyph: MiuixGlyph.Check,
+        onTap: (): void => {
+          callbacks.onMenuSelect(state.menuId);
+        }
+      }
+    ];
+    overlay = MiuixMenu({
+      colors: colors,
+      items: items,
+      anchorX: state.menuX,
+      anchorY: state.menuY,
+      onDismiss: callbacks.onMenuDismiss,
+      cacheKey: pageKey,
+      debugLog: true
+    });
+  } else if (state.dialogMode > 0) {
     const isImport = state.dialogMode === 1;
     const body = MiuixColumn({
       gap: 16,
@@ -322,8 +353,6 @@ export function buildMiuixLibraryLabScene(viewport: MiuixViewport, state: MiuixL
         })
       ]
     });
-    const pageKey = 'library-lab|' + state.tab.toString() + '|' + state.query + '|' +
-      state.selectedId + '|' + state.scrollOffset.toFixed(1);
     overlay = MiuixDialog({
       colors: colors,
       title: isImport ? '导入题库' : '新建题单',

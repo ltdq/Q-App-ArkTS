@@ -29,6 +29,7 @@ export interface MiuixBoxStyle {
   width?: number;
   flexGrow?: number;
   onTap?: (() => void) | null;
+  onLongPress?: ((px: number, py: number) => void) | null;
 }
 
 function cornersOf(radius: number): MiuixCornerRadii {
@@ -72,6 +73,7 @@ export abstract class MiuixBoxBase extends MiuixSceneNode {
     this.preferredWidth = style.width ?? 0;
     this.flexGrow = style.flexGrow ?? 0;
     this.onTap = style.onTap ?? null;
+    this.onLongPress = style.onLongPress ?? null;
   }
 
   protected drawBox(env: MiuixCanvasEnv): void {
@@ -155,6 +157,22 @@ export abstract class MiuixBoxBase extends MiuixSceneNode {
       if (session !== null) {
         return session;
       }
+    }
+    return null;
+  }
+
+  pressTargetAt(px: number, py: number): MiuixSceneNode | null {
+    for (let i = this.children.length - 1; i >= 0; i--) {
+      if (!this.children[i].contains(px, py)) {
+        continue;
+      }
+      const target = this.children[i].pressTargetAt(px, py);
+      if (target !== null) {
+        return target;
+      }
+    }
+    if (this.onLongPress !== null && this.contains(px, py)) {
+      return this;
     }
     return null;
   }

@@ -67,6 +67,20 @@ export class MiuixScaffoldNode extends MiuixSceneNode {
     return this.height;
   }
 
+  pressTargetAt(px: number, py: number): MiuixSceneNode | null {
+    if (this.overlay !== undefined) {
+      return this.overlay.pressTargetAt(px, py);
+    }
+    const contentTarget = this.content.pressTargetAt(px, py);
+    if (contentTarget !== null) {
+      return contentTarget;
+    }
+    if (this.topBar !== undefined) {
+      return this.topBar.pressTargetAt(px, py);
+    }
+    return null;
+  }
+
   beginPointer(px: number, py: number): MiuixPointerSession | null {
     // 打开 overlay 时它是模态层：即使 overlay 不捕获拖动，也不能把会话漏给底层页面。
     if (this.overlay !== undefined) {

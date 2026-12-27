@@ -13,6 +13,9 @@ struct MiuixLibraryLabPage {
   @State private dialogMode: number = 0;
   @State private dialogName: string = '';
   @State private dialogFocused: boolean = false;
+  @State private menuId: string = '';
+  @State private menuX: number = 0;
+  @State private menuY: number = 0;
   @State private version: number = 0;
 
   private onTabChange = (index: number): void => {
@@ -62,6 +65,7 @@ struct MiuixLibraryLabPage {
 
   private onActionImport = (): void => {
     this.searchFocused = false;
+    this.menuId = '';
     this.dialogMode = 1;
     this.dialogName = '';
     this.dialogFocused = false;
@@ -70,6 +74,7 @@ struct MiuixLibraryLabPage {
 
   private onActionNewList = (): void => {
     this.searchFocused = false;
+    this.menuId = '';
     this.dialogMode = 2;
     this.dialogName = '';
     this.dialogFocused = false;
@@ -112,6 +117,27 @@ struct MiuixLibraryLabPage {
     this.version++;
   };
 
+  private onLongPress = (id: string, px: number, py: number): void => {
+    this.menuId = id;
+    this.menuX = px;
+    this.menuY = py;
+    this.version++;
+  };
+
+  private onMenuSelect = (id: string): void => {
+    this.selectedId = id;
+    this.menuId = '';
+    this.version++;
+  };
+
+  private onMenuDismiss = (): void => {
+    if (this.menuId === '') {
+      return;
+    }
+    this.menuId = '';
+    this.version++;
+  };
+
   build() {
     Column() {
       MiuixCanvasHost({
@@ -124,7 +150,10 @@ struct MiuixLibraryLabPage {
             scrollOffset: this.scrollOffset,
             dialogMode: this.dialogMode,
             dialogName: this.dialogName,
-            dialogFocused: this.dialogFocused
+            dialogFocused: this.dialogFocused,
+            menuId: this.menuId,
+            menuX: this.menuX,
+            menuY: this.menuY
           }, {
             onTabChange: this.onTabChange,
             onQueryChange: this.onQueryChange,
@@ -139,7 +168,10 @@ struct MiuixLibraryLabPage {
             onDialogConfirm: this.onDialogConfirm,
             onDialogNameChange: this.onDialogNameChange,
             onDialogFocus: this.onDialogFocus,
-            onDialogBlur: this.onDialogBlur
+            onDialogBlur: this.onDialogBlur,
+            onLongPress: this.onLongPress,
+            onMenuSelect: this.onMenuSelect,
+            onMenuDismiss: this.onMenuDismiss
           }),
         sceneVersion: this.version
       })

@@ -39,6 +39,7 @@ export interface MiuixSurfaceProps {
   height?: number;
   flexGrow?: number;
   onTap?: (() => void) | null;
+  onLongPress?: ((px: number, py: number) => void) | null;
 }
 
 // 通用 Surface：默认消费 Miuix cardFill / card 圆角 / glassStroke 细边，可按场景覆盖。
@@ -58,7 +59,8 @@ export function MiuixSurface(props: MiuixSurfaceProps): MiuixSceneNode {
     width: props.width ?? 0,
     height: props.height ?? 0,
     flexGrow: props.flexGrow ?? 0,
-    onTap: props.onTap ?? null
+    onTap: props.onTap ?? null,
+    onLongPress: props.onLongPress ?? null
   });
 }
 
@@ -79,6 +81,7 @@ export interface MiuixCardProps {
   height?: number;
   flexGrow?: number;
   onTap?: (() => void) | null;
+  onLongPress?: ((px: number, py: number) => void) | null;
 }
 
 // Miuix 玻璃卡片：默认使用 cardFill、card 圆角、glassStroke 描边与卡片内边距。
@@ -99,7 +102,8 @@ export function MiuixCard(props: MiuixCardProps): MiuixSceneNode {
     width: props.width ?? 0,
     height: props.height ?? 0,
     flexGrow: props.flexGrow ?? 0,
-    onTap: props.onTap ?? null
+    onTap: props.onTap ?? null,
+    onLongPress: props.onLongPress ?? null
   });
 }
 
