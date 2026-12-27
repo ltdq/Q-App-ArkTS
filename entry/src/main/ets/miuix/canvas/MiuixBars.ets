@@ -48,7 +48,8 @@ export function MiuixNavigationBar(props: MiuixNavigationBarProps): MiuixSceneNo
       flexGrow: 1,
       alignItems: 1,
       gap: 0,
-      backgroundColor: selected ? props.colors.navigationIndicatorFill : undefined,
+      // 上游 GlassNavigationBar 选中胶囊是半透明黑/白 tint，而不是不透明填充。
+      backgroundColor: selected ? props.colors.press : undefined,
       cornerRadius: MiuixShape.pill,
       clip: true,
       onTap: (): void => {

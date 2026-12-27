@@ -9,7 +9,7 @@ import {
 } from './MiuixCanvasCore';
 import { MiuixCanvasColorScheme } from './MiuixCanvasColors';
 import { MiuixColumn, MiuixRow, MiuixSpacer, MiuixText } from './MiuixNodes';
-import { MiuixButton, MiuixButtonRole } from './MiuixComponents';
+import { MiuixButtonRole } from './MiuixComponents';
 import { handBlurImageData } from './MiuixBlur';
 import { applyMiuixGlassMaterial, drawMiuixGlassRim, MiuixGlassKind } from './MiuixGlassMaterial';
 import { roundRectPath } from './MiuixDraw';
@@ -217,30 +217,63 @@ export interface MiuixDialogButtonsProps {
   onConfirm: () => void;
 }
 
+// 对照上游 GlassDialogButton：Normal/Destructive 使用半透明 tonal 填充（复用 press token），
+// Primary 使用 primary 填充；Destructive 只有文字是 error 色，不整块填红。
+// 当前尚无按压指示层；悬停/按压反馈留待后续。
+function dialogButtonFill(colors: MiuixCanvasColorScheme, role: MiuixButtonRole, enabled: boolean): string {
+  if (role === MiuixButtonRole.Primary) {
+    return enabled ? colors.primary : colors.disabledPrimaryButton;
+  }
+  return colors.press;
+}
+
+function dialogButtonTextColor(colors: MiuixCanvasColorScheme, role: MiuixButtonRole, enabled: boolean): string {
+  if (role === MiuixButtonRole.Primary) {
+    return enabled ? colors.onPrimary : colors.disabledOnPrimaryButton;
+  }
+  if (!enabled) {
+    return colors.disabledOnSurface;
+  }
+  return role === MiuixButtonRole.Destructive ? colors.error : colors.onSurface;
+}
+
+function glassDialogButton(colors: MiuixCanvasColorScheme, label: string, role: MiuixButtonRole, enabled: boolean,
+  onTap: () => void): MiuixSceneNode {
+  return MiuixRow({
+    height: 50,
+    flexGrow: 1,
+    alignItems: 1,
+    paddingLeft: 24,
+    paddingRight: 24,
+    gap: 0,
+    backgroundColor: dialogButtonFill(colors, role, enabled),
+    cornerRadius: MiuixShape.button,
+    clip: true,
+    onTap: enabled ? onTap : null,
+    children: [
+      MiuixText({
+        text: label,
+        fontSize: MiuixTypography.body1.size,
+        fontWeight: 500,
+        color: dialogButtonTextColor(colors, role, enabled),
+        lineHeight: 22.4,
+        maxLines: 1,
+        flexGrow: 1,
+        textAlign: 1
+      })
+    ]
+  });
+}
+
 export function MiuixDialogButtons(props: MiuixDialogButtonsProps): MiuixSceneNode {
   return MiuixRow({
     height: 50,
     alignItems: 0,
     gap: 10,
     children: [
-      MiuixButton({
-        colors: props.colors,
-        label: props.cancelLabel ?? '取消',
-        role: MiuixButtonRole.Neutral,
-        enabled: true,
-        height: 50,
-        flexGrow: 1,
-        onTap: props.onCancel
-      }),
-      MiuixButton({
-        colors: props.colors,
-        label: props.confirmLabel,
-        role: props.role ?? MiuixButtonRole.Primary,
-        enabled: props.confirmEnabled ?? true,
-        height: 50,
-        flexGrow: 1,
-        onTap: props.onConfirm
-      })
+      glassDialogButton(props.colors, props.cancelLabel ?? '取消', MiuixButtonRole.Neutral, true, props.onCancel),
+      glassDialogButton(props.colors, props.confirmLabel, props.role ?? MiuixButtonRole.Primary,
+        props.confirmEnabled ?? true, props.onConfirm)
     ]
   });
 }

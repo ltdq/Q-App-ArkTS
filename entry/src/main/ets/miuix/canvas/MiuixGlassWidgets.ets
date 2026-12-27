@@ -80,7 +80,8 @@ export function MiuixGlassSegmentedTabs(props: MiuixGlassSegmentedTabsProps): Mi
       flexGrow: 1,
       alignItems: 1,
       gap: 0,
-      backgroundColor: selected ? props.colors.segmentedIndicatorFill : undefined,
+      // 上游 GlassSegmentedTabRow 指示器为半透明黑/白 tint；透出玻璃底。
+      backgroundColor: selected ? props.colors.press : undefined,
       cornerRadius: MiuixShape.pill,
       clip: true,
       onTap: (): void => {
