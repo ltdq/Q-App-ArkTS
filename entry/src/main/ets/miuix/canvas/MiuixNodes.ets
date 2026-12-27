@@ -3,6 +3,7 @@ import {
   MiuixCornerRadii,
   MiuixInputSpec,
   MiuixLayoutEnv,
+  MiuixPointerSession,
   MiuixSceneNode
 } from './MiuixCanvasCore';
 import {
@@ -143,6 +144,19 @@ export abstract class MiuixBoxBase extends MiuixSceneNode {
     for (let i = 0; i < this.children.length; i++) {
       this.children[i].collectInputs(out);
     }
+  }
+
+  beginPointer(px: number, py: number): MiuixPointerSession | null {
+    for (let i = this.children.length - 1; i >= 0; i--) {
+      if (!this.children[i].contains(px, py)) {
+        continue;
+      }
+      const session = this.children[i].beginPointer(px, py);
+      if (session !== null) {
+        return session;
+      }
+    }
+    return null;
   }
 
   hitTest(px: number, py: number): MiuixSceneNode | null {

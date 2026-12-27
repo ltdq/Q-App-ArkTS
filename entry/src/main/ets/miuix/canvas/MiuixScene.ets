@@ -2,6 +2,7 @@ import {
   MiuixCanvasEnv,
   MiuixInputSpec,
   MiuixLayoutEnv,
+  MiuixPointerSession,
   MiuixSceneNode
 } from './MiuixCanvasCore';
 
@@ -64,6 +65,23 @@ export class MiuixScaffoldNode extends MiuixSceneNode {
       this.overlay.layout(env, 0, 0, this.width);
     }
     return this.height;
+  }
+
+  beginPointer(px: number, py: number): MiuixPointerSession | null {
+    // 打开 overlay 时它是模态层：即使 overlay 不捕获拖动，也不能把会话漏给底层页面。
+    if (this.overlay !== undefined) {
+      return this.overlay.beginPointer(px, py);
+    }
+    if (this.content.contains(px, py)) {
+      const contentSession = this.content.beginPointer(px, py);
+      if (contentSession !== null) {
+        return contentSession;
+      }
+    }
+    if (this.topBar !== undefined && this.topBar.contains(px, py)) {
+      return this.topBar.beginPointer(px, py);
+    }
+    return null;
   }
 
   collectInputs(out: MiuixInputSpec[]): void {

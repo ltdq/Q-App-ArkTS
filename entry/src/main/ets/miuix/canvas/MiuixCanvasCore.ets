@@ -67,6 +67,14 @@ export interface MiuixInputSpec {
   onSubmit: () => void;
 }
 
+// 按住拖动类手势：pointerDown 时由节点返回一个会话并优先获得后续 Move/Up；
+// 不返回会话时，Up 事件仍按原有 tapAt 路径派发点击。
+export interface MiuixPointerSession {
+  move(px: number, py: number): void;
+  up(px: number, py: number): void;
+  cancel(): void;
+}
+
 // 节点布局/命中测试的通用字段。具体节点通过重写 layout/hitTest 实现容器语义。
 export class MiuixLayoutBox {
   x: number = 0;
@@ -123,6 +131,11 @@ export abstract class MiuixSceneNode extends MiuixLayoutBox {
 
   // 收集需要原生输入覆盖层的矩形/状态；容器节点递归。
   collectInputs(out: MiuixInputSpec[]): void {
+  }
+
+  // 返回需要捕获后续 Move/Up 的会话（滚动、拖拽等）；默认不捕获。
+  beginPointer(px: number, py: number): MiuixPointerSession | null {
+    return null;
   }
 
   // 命中测试（保留给需要查目标的场景）；触摸分发使用可阻断/可冒泡的 tapAt。
@@ -185,6 +198,7 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
   private bitmapOrder: string[] = [];
   private activeCtx: MiuixDrawingContext | null = null;
   private directMode: boolean = false;
+  private pointerSession: MiuixPointerSession | null = null;
 
   // 渲染顺序：整棵场景树先画到离屏 Canvas，节点可在绘制中回读像素做手绘玻璃；
   // 最后一次性把结果贴到 ArkUI Canvas 上。
@@ -277,6 +291,43 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
       this.root.collectInputs(out);
     }
     return out;
+  }
+
+  // 触摸按下：允许节点捕获拖动会话。Captured session 期间 Up 不再触发 tapAt，由会话自行判断。
+  pointerDown(px: number, py: number): void {
+    if (this.pointerSession !== null) {
+      this.pointerSession.cancel();
+      this.pointerSession = null;
+    }
+    const root = this.root;
+    if (root === null) {
+      return;
+    }
+    this.pointerSession = root.beginPointer(px, py);
+  }
+
+  pointerMove(px: number, py: number): void {
+    if (this.pointerSession !== null) {
+      this.pointerSession.move(px, py);
+    }
+  }
+
+  pointerUp(px: number, py: number): void {
+    const session = this.pointerSession;
+    this.pointerSession = null;
+    if (session !== null) {
+      session.up(px, py);
+      return;
+    }
+    this.tap(px, py);
+  }
+
+  pointerCancel(): void {
+    const session = this.pointerSession;
+    this.pointerSession = null;
+    if (session !== null) {
+      session.cancel();
+    }
   }
 
   // 宿主把触摸点（vp，相对画布左上角）交给场景树做命中测试；命中即消费，不向底层穿透。

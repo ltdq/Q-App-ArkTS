@@ -44,7 +44,11 @@ const DEMO_ROWS: DemoDirectoryRow[] = [
   { topic: '存储器连接', stem: '多片存储芯片与 CPU 相连时，片选信号的主要作用是什么？', current: false },
   { topic: '存储器扩展', stem: '用线选法分别选通 4 片存储芯片，需要从 CPU 引出多少根地址线专门用于片选？', current: false },
   { topic: '存储器连接', stem: '在 CPU 与存储芯片的连接电路中，下列哪项传递的是用于定位存储单元的地址信息，并说明理由。', current: false },
-  { topic: '性能指标', stem: '下列哪个指标专门衡量计算机执行浮点运算的速度？', current: false }
+  { topic: '性能指标', stem: '下列哪个指标专门衡量计算机执行浮点运算的速度？', current: false },
+  { topic: '存储器连接', stem: '某存储芯片的地址引脚有 10 根，它最多能寻址多少个存储单元？', current: false },
+  { topic: '性能指标', stem: '计算机的主频、CPI 与指令条数共同决定什么指标？', current: false },
+  { topic: '存储器扩展', stem: '字扩展与位扩展分别改变存储系统的哪两个参数？', current: false },
+  { topic: '总线与接口', stem: '在 CPU 与存储器的连接中，读/写控制信号通常属于哪组总线？', current: false }
 ];
 
 const DEMO_OPTIONS: string[] = ['地址总线', '控制总线', '数据总线', '片选总线'];
@@ -438,27 +442,46 @@ function buildDirectoryRows(colors: MiuixCanvasColorScheme, query: string): Miui
   });
 }
 
-export function buildMiuixLabScene(viewport: MiuixViewport, sheetOpen: boolean, query: string,
-  searchFocused: boolean, onOpen: () => void, onClose: () => void,
-  onQueryChange: (text: string) => void, onSearchFocus: () => void,
-  onSearchBlur: () => void): MiuixSceneNode {
+export interface MiuixLabSceneState {
+  sheetOpen: boolean;
+  query: string;
+  searchFocused: boolean;
+  scrollOffset: number;
+  headerRevision: string;
+}
+
+export interface MiuixLabSceneCallbacks {
+  onOpen: () => void;
+  onClose: () => void;
+  onQueryChange: (text: string) => void;
+  onSearchFocus: () => void;
+  onSearchBlur: () => void;
+  onScroll: (offset: number) => void;
+  onScrollEnd: () => void;
+}
+
+export function buildMiuixLabScene(viewport: MiuixViewport, state: MiuixLabSceneState,
+  callbacks: MiuixLabSceneCallbacks): MiuixSceneNode {
   const colors = viewport.dark ? MiuixCanvasColorsDark : MiuixCanvasColorsLight;
-  const page = buildStudyPage(colors, onOpen);
-  const overlay: MiuixSceneNode | undefined = sheetOpen ? MiuixGlassSheet({
+  const page = buildStudyPage(colors, callbacks.onOpen);
+  const overlay: MiuixSceneNode | undefined = state.sheetOpen ? MiuixGlassSheet({
     heightRatio: MiuixAppTokens.directoryPhoneHeightRatio,
     cornerRadius: MiuixShape.bottomSheet,
     headerHeight: 136,
     headerOverhang: 24,
-    scrollOffset: 48,
+    scrollOffset: state.scrollOffset,
     baseBlur: MiuixGlass.materialBlurDialog,
     progressiveBlur: 32,
     downsample: 8,
-    header: buildSheetHeader(colors, query, searchFocused, onClose, onQueryChange, onSearchFocus, onSearchBlur),
-    content: buildDirectoryRows(colors, query),
+    header: buildSheetHeader(colors, state.query, state.searchFocused, callbacks.onClose,
+      callbacks.onQueryChange, callbacks.onSearchFocus, callbacks.onSearchBlur),
+    content: buildDirectoryRows(colors, state.query),
     cacheKey: 'miuix-lab-study-v1',
-    // 输入过程中固定 Header 的近似模糊缓存，失焦后再按最终内容重算，避免每次按键都回退离屏重做渐进模糊。
-    contentRevision: searchFocused ? 'search-editing' : query,
-    onScrimTap: onClose,
+    // 输入/拖动期间固定 Header 的近似模糊缓存，失焦或拖动结束后再按最终内容重算。
+    contentRevision: state.headerRevision,
+    onScrimTap: callbacks.onClose,
+    onScroll: callbacks.onScroll,
+    onScrollEnd: callbacks.onScrollEnd,
     debugLog: true
   }) : undefined;
   return MiuixScaffold({

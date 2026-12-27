@@ -4,6 +4,7 @@ import {
   MiuixCornerRadii,
   MiuixInputSpec,
   MiuixLayoutEnv,
+  MiuixPointerSession,
   MiuixRect,
   MiuixSceneNode
 } from './MiuixCanvasCore';
@@ -36,6 +37,9 @@ export interface MiuixGlassSheetProps {
   contentRevision?: string;
   // 点击 Sheet 外遮罩的回调（可为空；Sheet 打开时始终消费点击，避免穿透到底层页面）。
   onScrimTap?: (() => void) | null;
+  // 列表纵向滚动：拖动时回传新的 scrollOffset；拖动结束回传一次，供调用方刷新 Header 修订缓存。
+  onScroll?: ((offset: number) => void) | null;
+  onScrollEnd?: (() => void) | null;
   debugLog?: boolean;
 }
 
@@ -45,6 +49,7 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
   private props: MiuixGlassSheetProps;
   private sheetTop: number = 0;
   private sheetHeight: number = 0;
+  private maxScroll: number = 0;
 
   constructor(props: MiuixGlassSheetProps) {
     super();
@@ -62,6 +67,7 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
     this.sheetTop = this.height - this.sheetHeight;
     this.props.header.layout(env, 0, this.sheetTop, this.width);
     this.props.content.layout(env, 0, this.sheetTop + this.props.headerHeight - this.props.scrollOffset, this.width);
+    this.maxScroll = Math.max(0, this.props.headerHeight + this.props.content.height - this.sheetHeight);
     return this.height;
   }
 
@@ -266,6 +272,39 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
     this.props.content.collectInputs(out);
   }
 
+  // 列表区域：只在 Header 下方、Sheet 底部以上捕获拖动，Header 按钮仍走点击路径。
+  beginPointer(px: number, py: number): MiuixPointerSession | null {
+    if (this.props.onScroll == null || this.maxScroll <= 0) {
+      return null;
+    }
+    if (px < 0 || px > this.width) {
+      return null;
+    }
+    const top = this.sheetTop + this.props.headerHeight;
+    const bottom = this.sheetTop + this.sheetHeight;
+    if (py < top || py > bottom) {
+      return null;
+    }
+    return new MiuixGlassScrollSession(this, px, py, this.props.scrollOffset);
+  }
+
+  applyScrollFromDrag(offset: number): void {
+    const clamped = Math.min(Math.max(offset, 0), this.maxScroll);
+    if (this.props.onScroll != null) {
+      this.props.onScroll(clamped);
+    }
+  }
+
+  finishScrollDrag(): void {
+    if (this.props.onScrollEnd != null) {
+      this.props.onScrollEnd();
+    }
+  }
+
+  tapContentAt(px: number, py: number): boolean {
+    return this.props.content.tapAt(px, py);
+  }
+
   isDirectSafe(env: MiuixCanvasEnv): boolean {
     const baseKey = this.baseCacheKey(env);
     const bandKey = this.headerCacheKey(env);
@@ -294,6 +333,58 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
       return true;
     }
     return true;
+  }
+}
+
+class MiuixGlassScrollSession implements MiuixPointerSession {
+  private sheet: MiuixGlassSheetNode;
+  private startX: number;
+  private startY: number;
+  private startOffset: number;
+  private moved: boolean = false;
+  private active: boolean = true;
+
+  constructor(sheet: MiuixGlassSheetNode, startX: number, startY: number, startOffset: number) {
+    this.sheet = sheet;
+    this.startX = startX;
+    this.startY = startY;
+    this.startOffset = startOffset;
+  }
+
+  move(px: number, py: number): void {
+    if (!this.active) {
+      return;
+    }
+    const dy = py - this.startY;
+    if (!this.moved && Math.abs(dy) >= 5) {
+      this.moved = true;
+    }
+    if (!this.moved) {
+      return;
+    }
+    this.sheet.applyScrollFromDrag(this.startOffset - dy);
+  }
+
+  up(px: number, py: number): void {
+    if (!this.active) {
+      return;
+    }
+    this.active = false;
+    if (this.moved) {
+      this.sheet.finishScrollDrag();
+    } else {
+      this.sheet.tapContentAt(this.startX, this.startY);
+    }
+  }
+
+  cancel(): void {
+    if (!this.active) {
+      return;
+    }
+    this.active = false;
+    if (this.moved) {
+      this.sheet.finishScrollDrag();
+    }
   }
 }
 

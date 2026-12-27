@@ -69,7 +69,8 @@ export struct MiuixCanvasHost {
           this.renderNow();
         })
         .onTouch((event: TouchEvent) => {
-          if (event.type !== TouchType.Up) {
+          if (event.type === TouchType.Cancel) {
+            this.renderer.pointerCancel();
             return;
           }
           let touch: TouchObject | null = null;
@@ -78,8 +79,15 @@ export struct MiuixCanvasHost {
           } else if (event.touches.length > 0) {
             touch = event.touches[0];
           }
-          if (touch !== null) {
-            this.renderer.tap(touch.x, touch.y);
+          if (touch === null) {
+            return;
+          }
+          if (event.type === TouchType.Down) {
+            this.renderer.pointerDown(touch.x, touch.y);
+          } else if (event.type === TouchType.Move) {
+            this.renderer.pointerMove(touch.x, touch.y);
+          } else if (event.type === TouchType.Up) {
+            this.renderer.pointerUp(touch.x, touch.y);
           }
         })
       ForEach(this.inputSpecs, (spec: MiuixInputSpec) => {

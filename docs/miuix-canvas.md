@@ -1,6 +1,6 @@
 # Miuix 纯 ArkTS 自绘引擎（开发中）
 
-> 状态：**第一阶段（节点布局内核 + 手绘模糊 + BottomSheet 垂直切片 + 点击/重绘闭环 + 缓存直写快路径 + 输入法桥）**。旧的 ArkUI `miuix/` 组件层仍是 Q-App 默认实现；新引擎在 `MiuixLabAbility` 中独立验证，尚未替换应用页面。
+> 状态：**第一阶段（节点布局内核 + 手绘模糊 + BottomSheet 垂直切片 + 点击/拖动/重绘闭环 + 缓存直写快路径 + 输入法桥 + Sheet 列表滚动）**。旧的 ArkUI `miuix/` 组件层仍是 Q-App 默认实现；新引擎在 `MiuixLabAbility` 中独立验证，尚未替换应用页面。
 > 目标：创建名为 `miuix` 的纯 ArkTS 自绘组件库，沿用 MiuiX 的声明式 Scaffold/Surface/主题/token 脚手架；所有玻璃、模糊与渐进模糊由自己的代码绘制，不调用系统模糊/材质/着色器 API。最终全量迁移 Q-App。
 
 ## 1. 为什么不用系统模糊 / ArkTS 有没有 AGSL
@@ -36,6 +36,8 @@ pages/MiuixLab.ets + entryability/MiuixLabAbility.ets  独立实验入口
 - 整个视图树（Scene）交给 `MiuixCanvasRenderer`。默认先绘到一块全尺寸 `OffscreenCanvas`（PX 单位，按密度缩放后在 vp 坐标绘制），通过 `MiuixBackdrop.capture()` 让节点在绘制中途回读当前画布像素；最终一次性贴到 ArkUI 的 `Canvas` 上。
 - **直写快路径**：Renderer 先调用 `root.isDirectSafe(env)`（容器递归；GlassSheet 检查其 base/header 的全分辨率蒙版位图是否均已缓存）。全部安全时不再创建/贴离屏帧，而是带裁剪与密度变换直接画到宿主 Canvas；任一节点需要回读像素时回退到离屏合成。`capture` 在直写模式下被禁止。
 - 节点拿到 `MiuixCanvasEnv`（`ctx` 为 `CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D`），不直接接触宿主。
+- **指针会话**：`Renderer.pointerDown` 会调用 `root.beginPointer` 让节点优先捕获拖动；捕获后 Move/Up 不再走 `tapAt`，由会话自行决定滚动或点击；未捕获时 Up 仍按原点击路径派发。宿主 Canvas 已把 Down/Move/Up/Cancel 全量交给渲染器。`MiuixScaffold` 在 overlay 模态打开时只把会话交给 overlay，防止拖动穿透到底层页面。
+- **Sheet 列表滚动**：`MiuixGlassSheet` 在 Header 下方、Sheet 底边以上的区域捕获纵向拖动，回传 `onScroll(offset)`；拖动超过 5vp 阈值才算滚动，未移动则把 Up 当作内容点击。滚动范围由 Header 高度 + 内容高度 - Sheet 高度限制；内容在 Sheet 圆角路径内裁剪，因此行会滑入 Header 下方。当前未做惯性滑动，滚动入口仍是 GlassSheet 内部逻辑（尚未抽出通用 ScrollNode）。
 - **输入法桥**：场景节点可声明输入区域（`MiuixInputArea`），布局后由 `collectInputs` 把矩形与状态收集给宿主；宿主在 Canvas 上方按相同 vp 坐标叠一个 `opacity(0)` 的原生 `TextInput` 承接聚焦、IME、键盘与提交，自绘节点仍负责文字/边框/占位符的全部视觉。输入回调回到页面 `@State`，再经 `sceneVersion` 重绘。原生输入框关闭/移出时隐藏键盘；选择、光标与无障碍语义尚未由自绘层接管。
 - `MiuixScaffold` 保留 MiuiX 的槽位模型（topBar/content/overlay）。节点已改为声明式/有布局的 `MiuixColumn/Row/Text/Spacer/Draw/Stack`，不再依赖 painter 回调整理页面；玻璃 Sheet 接收声明式 `header/content` 节点。布局在 vp 坐标系，文本在密度缩放的测量上下文中测量与换行。
 - 交互：Renderer 做层次化 `tapAt` 命中分发；Host 的 Canvas `.onTouch` 在 Up 时派发。实验页中点击 Sheet 关闭按钮或遮罩收起、点击顶栏目录图标重新打开；`@State` 变化通过 Host `sceneVersion` 触发场景重建与重绘。
@@ -51,23 +53,25 @@ pages/MiuixLab.ets + entryability/MiuixLabAbility.ets  独立实验入口
 - 画面（全部由声明式节点构成）：手绘模拟学习页（顶栏标题、书签/目录图标、题卡、选项卡）→ Sheet 打开时先画 scrim，回读 Sheet 区域做手绘玻璃底（60vp 材料模糊意图、`sheetFill` 着色、圆角/描边/顶部高光）；列表内容进入 Header 下方后回读 Header 带，做渐进模糊（32vp 最强、24vp overhang 近似），再画 Header 前景。Header 由节点构成标题、关闭按钮、搜索框；列表节点包含当前标签。
 - 交互：Sheet 打开时点击关闭按钮（38vp 命中区）或遮罩关闭；关闭后点击顶栏目录图标（44vp）打开。点击事件由自绘节点树命中并消费，ArkUI 只处理 Canvas 的触摸事件。
 - 搜索：搜索框由 Stack（自绘背景/放大镜/文字）+ 透明原生 TextInput 叠层组成；输入时页面实时过滤目录（无匹配时显示空状态），聚焦时自绘边框变为主色。输入期间 Header 的渐进带使用固定修订键（`contentRevision='search-editing'`），失焦后按最终查询重算，避免每次按键都回退离屏重做渐进模糊。
+- 滚动：初始列表 10 条题目；在 Header 下方拖动可纵向滚动，行滑入 Header 下方后被渐进带虚化。拖动期间 Header 修订键保持不变，热帧继续直写（实测 11–15ms/帧）；松手后 `onScrollEnd` 更新修订键，离屏重建一次 Header 渐进带（实测约 150–165ms），随后回到直写。拖动开始处如果落在标题/搜索区域，不会启动列表滚动，关闭与搜索仍走各自输入/点击路径；搜索文本真正变化时列表回到顶部。
 - 实验帧：`captures/arkts/latest/miuix-canvas-lab-final.jpeg`（节点版打开）、`miuix-canvas-lab-open.jpeg` / `miuix-canvas-lab-closed.jpeg`；根目录 `docs/miuix-canvas.md` 与本文件记录参数。
 - 以 1280×2832、density 3.5 模拟器（Canvas 实际 1280×2597，`downsample=8`、2 次盒式模糊、3 层渐进）：
   - 首次打开 Sheet（无缓存）：base capture≈28ms、blur≈87ms、放大并裁成全分辨率蒙版位图≈81ms；header capture≈6ms、blur≈67ms、全分辨率构建≈19ms；整帧 render≈397ms。
   - 关闭 Sheet 后重绘：整帧 render≈20ms（旧离屏路径）。
   - 再次打开（全分辨率蒙版位图命中）：base 合成≈21ms、header 合成≈5ms；整帧 render≈80ms（旧离屏路径）。
   - **直写快路径**：适用范围为所有玻璃层缓存命中且无像素回读的帧。实测首次打开仍是离屏路径≈375ms（同时生成缓存）；关闭 Sheet 后直写≈**3ms**；再次打开 Sheet 直写≈**10ms**（base/header 缓存合成日志 0ms）；画面与离屏路径一致。
-  - 输入框聚焦后继续输入（Header 修订键固定、缓存命中）每键重绘为直写 2–4ms；聚焦与失焦各触发一次 Header 带按新内容重算（离屏≈130–150ms）。初次冷启动/离屏渲染耗时受模拟器负载影响，近期一次达到≈730ms，仍需预热与进一步降首帧。
+  - 输入框聚焦后继续输入（Header 修订键固定、缓存命中）每键重绘为直写 2–4ms；聚焦与失焦各触发一次 Header 带按新内容重算（离屏≈130–150ms）。
+  - 列表滚动期间热帧直写 11–15ms/帧；每次拖动结束到 Header 渐进带重新算完约 150–165ms（离屏一次）。初次冷启动/离屏渲染耗时受模拟器负载影响，近期一次达到≈730ms，仍需预热与进一步降首帧。
   - 当前缓存分层：低分辨率模糊 `ImageData` → 低分辨率 `ImageBitmap` → 按圆角裁切的全分辨率蒙版 `ImageBitmap`；全分辨率位图合成时 1:1 绘制、不再缩放/裁剪。缓存 key 由调用方（`cacheKey`）保证底层场景、几何、深浅色、参数不变。
-  - 剩余瓶颈：首次打开仍≈375ms–730ms（含低分辨率模糊、全分辨率蒙版构建；直写前必须有缓存）；滚动/内容变化会使 Header 带缓存失效并回退离屏 + 重建渐进模糊；尚无滚动容器与增量刷新。下一步：在页面空闲/Sheet 关闭时预热玻璃底与 Header 缓存；滚动时仅重算 Header 带并尽量直接在宿主 Canvas 合成；建立自动回归断言与阈值。
-  - 尚无滚动容器；搜索输入已通过 ArkUI IME 桥可用。无障碍语义、光标/选区自绘尚未实现。
+  - 剩余瓶颈：首次打开仍≈375ms–730ms（含低分辨率模糊、全分辨率蒙版构建；直写前必须有缓存）；拖动期间 Header 渐进带保持拖动开始时的缓存，松手才重算（为保持热帧直写），因此还没有随滚动实时虚化的增量算法；尚无通用滚动容器/惯性。下一步：预热玻璃底与 Header 缓存；把 Header 渐进带改为按滚动增量/分块采样，使滚动期间也能实时虚化并避免离屏整帧；建立自动回归断言与阈值。
+  - 搜索输入已通过 ArkUI IME 桥可用，目录可在 GlassSheet 内拖动滚动。尚无通用 ScrollNode/惯性、自绘光标/选区与无障碍语义。
 - 已确认只手绘实现，不调用系统模糊/材质/滤镜；代码里出现这些 API 只在注释中（说明禁用）。
 - 复现方法见 `ArkTS/README.md` 的「纯 ArkTS 自绘 Miuix（开发中）」。
 
 ## 4. 下一阶段（按顺序）
 
-1. 性能收尾：预热玻璃缓存、滚动时仅更新 Header 带、减少首帧 375ms；建立帧耗时回归断言与阈值（直写已落地）。
-2. 渲染内核补全：Surface/Card 等组件节点、Scroll 容器、按压/手势、ArkUI 输入法/无障碍桥；补齐 Section/List 虚化与按需重绘。
+1. 性能收尾：预热玻璃缓存、滚动时仅重算 Header 带、减少首帧 375ms；建立帧耗时回归断言与阈值（直写已落地）。
+2. 渲染内核补全：通用 ScrollNode/惯性、按压反馈、无障碍语义与自绘光标/选区；Surface/Card 等组件。
 3. 组件迁移：`Surface`、`Card`、`Button`、`TextField`、`NavigationBar`、`Sheet`、`Popup`、侧栏等逐一改为自绘节点，并保留 ArkUI 文本输入/IME 与语义桥。
 4. Q&A 页面迁移：学习页/题库/目录/收藏/侧栏/宽屏逐页替换；旧 `miuix/` 作为对照保留到功能对齐。
 5. 验证、文档、推送与可复现的自动断言（禁止系统 blur API 的 grep 检查、性能门槛、关键截图）。
