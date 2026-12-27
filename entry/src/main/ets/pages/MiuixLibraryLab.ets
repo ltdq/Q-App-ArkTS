@@ -10,6 +10,9 @@ struct MiuixLibraryLabPage {
   @State private searchFocused: boolean = false;
   @State private selectedId: string = 'bank-1';
   @State private scrollOffset: number = 0;
+  @State private dialogMode: number = 0;
+  @State private dialogName: string = '';
+  @State private dialogFocused: boolean = false;
   @State private version: number = 0;
 
   private onTabChange = (index: number): void => {
@@ -57,6 +60,58 @@ struct MiuixLibraryLabPage {
     // 演示页没有渐进玻璃 Header，无需额外刷新；保留回调接口。
   };
 
+  private onActionImport = (): void => {
+    this.searchFocused = false;
+    this.dialogMode = 1;
+    this.dialogName = '';
+    this.dialogFocused = false;
+    this.version++;
+  };
+
+  private onActionNewList = (): void => {
+    this.searchFocused = false;
+    this.dialogMode = 2;
+    this.dialogName = '';
+    this.dialogFocused = false;
+    this.version++;
+  };
+
+  private onDialogCancel = (): void => {
+    this.dialogMode = 0;
+    this.dialogFocused = false;
+    this.version++;
+  };
+
+  private onDialogConfirm = (): void => {
+    this.dialogMode = 0;
+    this.dialogFocused = false;
+    this.version++;
+  };
+
+  private onDialogNameChange = (text: string): void => {
+    if (text === this.dialogName) {
+      return;
+    }
+    this.dialogName = text;
+    this.version++;
+  };
+
+  private onDialogFocus = (): void => {
+    if (this.dialogFocused) {
+      return;
+    }
+    this.dialogFocused = true;
+    this.version++;
+  };
+
+  private onDialogBlur = (): void => {
+    if (!this.dialogFocused) {
+      return;
+    }
+    this.dialogFocused = false;
+    this.version++;
+  };
+
   build() {
     Column() {
       MiuixCanvasHost({
@@ -66,7 +121,10 @@ struct MiuixLibraryLabPage {
             query: this.query,
             searchFocused: this.searchFocused,
             selectedId: this.selectedId,
-            scrollOffset: this.scrollOffset
+            scrollOffset: this.scrollOffset,
+            dialogMode: this.dialogMode,
+            dialogName: this.dialogName,
+            dialogFocused: this.dialogFocused
           }, {
             onTabChange: this.onTabChange,
             onQueryChange: this.onQueryChange,
@@ -74,7 +132,14 @@ struct MiuixLibraryLabPage {
             onSearchBlur: this.onSearchBlur,
             onSelect: this.onSelect,
             onScroll: this.onScroll,
-            onScrollEnd: this.onScrollEnd
+            onScrollEnd: this.onScrollEnd,
+            onActionImport: this.onActionImport,
+            onActionNewList: this.onActionNewList,
+            onDialogCancel: this.onDialogCancel,
+            onDialogConfirm: this.onDialogConfirm,
+            onDialogNameChange: this.onDialogNameChange,
+            onDialogFocus: this.onDialogFocus,
+            onDialogBlur: this.onDialogBlur
           }),
         sceneVersion: this.version
       })

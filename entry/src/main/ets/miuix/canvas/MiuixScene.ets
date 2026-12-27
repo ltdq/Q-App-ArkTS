@@ -85,8 +85,10 @@ export class MiuixScaffoldNode extends MiuixSceneNode {
   }
 
   collectInputs(out: MiuixInputSpec[]): void {
+    // overlay 是模态层：打开时只让 overlay 内登记的输入框生成原生覆盖层，避免底层输入框继续占位/抢焦点。
     if (this.overlay !== undefined) {
       this.overlay.collectInputs(out);
+      return;
     }
     this.content.collectInputs(out);
     if (this.topBar !== undefined) {

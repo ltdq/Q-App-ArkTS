@@ -5,13 +5,17 @@ import {
   MiuixCanvasColorsLight
 } from '../miuix/canvas/MiuixCanvasColors';
 import { MiuixScaffold } from '../miuix/canvas/MiuixScene';
-import { MiuixColumn, MiuixRow, MiuixText } from '../miuix/canvas/MiuixNodes';
+import { MiuixColumn, MiuixRow, MiuixSpacer, MiuixText } from '../miuix/canvas/MiuixNodes';
 import {
+  MiuixButtonRole,
   MiuixCard,
   MiuixIcon,
   MiuixSearchField,
-  MiuixSegmentedTabs
+  MiuixSegmentedTabs,
+  MiuixTextField,
+  MiuixTextButton
 } from '../miuix/canvas/MiuixComponents';
+import { MiuixDialog, MiuixDialogButtons } from '../miuix/canvas/MiuixDialog';
 import { MiuixGlyph } from '../miuix/canvas/MiuixGlyphs';
 import { MiuixScroll } from '../miuix/canvas/MiuixScroll';
 import { Bank } from '../model/Models';
@@ -49,6 +53,9 @@ export interface MiuixLibraryLabState {
   searchFocused: boolean;
   selectedId: string;
   scrollOffset: number;
+  dialogMode: number;
+  dialogName: string;
+  dialogFocused: boolean;
 }
 
 export interface MiuixLibraryLabCallbacks {
@@ -59,6 +66,13 @@ export interface MiuixLibraryLabCallbacks {
   onSelect: (id: string) => void;
   onScroll: (offset: number) => void;
   onScrollEnd: () => void;
+  onActionImport: () => void;
+  onActionNewList: () => void;
+  onDialogCancel: () => void;
+  onDialogConfirm: () => void;
+  onDialogNameChange: (text: string) => void;
+  onDialogFocus: () => void;
+  onDialogBlur: () => void;
 }
 
 function matchesQuery(name: string, query: string): boolean {
@@ -260,12 +274,64 @@ export function buildMiuixLibraryLabScene(viewport: MiuixViewport, state: MiuixL
       })
     ]
   });
+  const actionArea = MiuixRow({
+    paddingLeft: MiuixSpacing.pageHorizontal,
+    paddingRight: MiuixSpacing.pageHorizontal,
+    paddingBottom: 4,
+    gap: 0,
+    alignItems: 1,
+    children: [
+      MiuixSpacer({ flexGrow: 1 }),
+      MiuixTextButton({
+        colors: colors,
+        label: state.tab === 0 ? '导入 JSON' : '新建题单',
+        height: 36,
+        width: 120,
+        onTap: state.tab === 0 ? callbacks.onActionImport : callbacks.onActionNewList
+      })
+    ]
+  });
   const page = MiuixColumn({
     gap: 0,
-    children: [searchArea, tabArea, scroll]
+    children: [searchArea, tabArea, actionArea, scroll]
   });
+  let overlay: MiuixSceneNode | undefined = undefined;
+  if (state.dialogMode > 0) {
+    const isImport = state.dialogMode === 1;
+    const body = MiuixColumn({
+      gap: 16,
+      children: [
+        MiuixTextField({
+          colors: colors,
+          id: 'miuix-library-dialog-name',
+          value: state.dialogName,
+          placeholder: isImport ? '题库名称，留空自动命名' : '题单名称',
+          focused: state.dialogFocused,
+          onChange: callbacks.onDialogNameChange,
+          onFocus: callbacks.onDialogFocus,
+          onBlur: callbacks.onDialogBlur
+        }),
+        MiuixDialogButtons({
+          colors: colors,
+          confirmLabel: isImport ? '导入' : '创建',
+          role: MiuixButtonRole.Primary,
+          confirmEnabled: isImport || state.dialogName.trim().length > 0,
+          cancelLabel: '取消',
+          onCancel: callbacks.onDialogCancel,
+          onConfirm: callbacks.onDialogConfirm
+        })
+      ]
+    });
+    overlay = MiuixDialog({
+      colors: colors,
+      title: isImport ? '导入题库' : '新建题单',
+      children: [body],
+      onDismiss: callbacks.onDialogCancel
+    });
+  }
   return MiuixScaffold({
     background: colors.surface,
-    content: page
+    content: page,
+    overlay: overlay
   });
 }

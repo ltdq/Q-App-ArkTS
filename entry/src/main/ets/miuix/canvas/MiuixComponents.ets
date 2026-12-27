@@ -448,6 +448,63 @@ export function MiuixSearchField(props: MiuixSearchFieldProps): MiuixSceneNode {
   });
 }
 
+export interface MiuixTextFieldProps {
+  colors: MiuixCanvasColorScheme;
+  id: string;
+  value: string;
+  placeholder: string;
+  focused: boolean;
+  onChange: (text: string) => void;
+  onFocus: () => void;
+  onBlur: () => void;
+  onSubmit?: (() => void) | null;
+  height?: number;
+  cornerRadius?: number;
+}
+
+// 自绘单行输入框（无前导图标）：与 SearchField 共用透明原生 TextInput 桥与聚焦描边。
+export function MiuixTextField(props: MiuixTextFieldProps): MiuixSceneNode {
+  const height = props.height ?? 50;
+  return MiuixStack({
+    height: height,
+    backgroundColor: props.colors.searchFieldFill,
+    cornerRadius: props.cornerRadius ?? MiuixShape.textField,
+    borderColor: props.focused ? props.colors.primary : undefined,
+    borderWidth: props.focused ? 1.5 : 0,
+    clip: true,
+    children: [
+      MiuixRow({
+        height: height,
+        alignItems: 1,
+        paddingLeft: MiuixSpacing.cardInsideCompactHorizontal,
+        paddingRight: MiuixSpacing.cardInsideCompactHorizontal,
+        gap: 0,
+        children: [
+          MiuixText({
+            text: props.value.length > 0 ? props.value : props.placeholder,
+            fontSize: MiuixTypography.body1.size,
+            fontWeight: 400,
+            color: props.value.length > 0 ? props.colors.onSurface : props.colors.onSurfaceVariantSummary,
+            lineHeight: 22,
+            maxLines: 1,
+            flexGrow: 1
+          })
+        ]
+      }),
+      MiuixInputArea({
+        id: props.id,
+        text: props.value,
+        placeholder: props.placeholder,
+        height: height,
+        onChange: props.onChange,
+        onFocus: props.onFocus,
+        onBlur: props.onBlur,
+        onSubmit: props.onSubmit ?? undefined
+      })
+    ]
+  });
+}
+
 export interface MiuixTopAppBarProps {
   colors: MiuixCanvasColorScheme;
   title: string;
