@@ -85,33 +85,57 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
 
     const downsample = Math.max(1, Math.round(this.props.downsample));
     const baseKey = this.baseCacheKey(env);
-    const cachedBase = baseKey !== null ? env.backdrop.cacheGet(baseKey) : null;
-    let blurredBase: ImageData | null = cachedBase;
-    if (blurredBase === null) {
-      const baseStart = Date.now();
-      const baseImage = env.backdrop.capture(sheetRect, downsample);
-      const captureDone = Date.now();
-      if (baseImage !== null) {
-        const factor = baseImage.width / Math.max(1, sheetRect.width * viewport.density);
-        const sigma = this.props.baseBlur * viewport.density * factor;
-        const blurStart = Date.now();
-        blurredBase = handBlurImageData(baseImage, sigma, 2);
-        const blurDone = Date.now();
-        if (baseKey !== null) {
-          env.backdrop.cachePut(baseKey, blurredBase);
+    const baseFullKey = baseKey !== null ? baseKey + '|full' : null;
+    let baseBitmap: ImageBitmap | null = baseFullKey !== null ? env.backdrop.cacheGetBitmap(baseFullKey) : null;
+    const baseHit = baseBitmap !== null;
+    if (baseBitmap === null) {
+      let smallBitmap: ImageBitmap | null = baseKey !== null ? env.backdrop.cacheGetBitmap(baseKey) : null;
+      if (smallBitmap === null) {
+        const cachedBase = baseKey !== null ? env.backdrop.cacheGet(baseKey) : null;
+        let blurredBase: ImageData | null = cachedBase;
+        if (blurredBase === null) {
+          const baseStart = Date.now();
+          const baseImage = env.backdrop.capture(sheetRect, downsample);
+          const captureDone = Date.now();
+          if (baseImage !== null) {
+            const factor = baseImage.width / Math.max(1, sheetRect.width * viewport.density);
+            const sigma = this.props.baseBlur * viewport.density * factor;
+            const blurStart = Date.now();
+            blurredBase = handBlurImageData(baseImage, sigma, 2);
+            const blurDone = Date.now();
+            if (baseKey !== null) {
+              env.backdrop.cachePut(baseKey, blurredBase);
+            }
+            if (this.props.debugLog === true) {
+              hilog.info(0x0000, 'MiuixGlass', 'sheet base capture=' + (captureDone - baseStart).toString() +
+                'ms blur=' + (blurDone - blurStart).toString() + 'ms cached=false sigma=' + sigma.toFixed(1) +
+                ' image=' + baseImage.width.toString() + 'x' + baseImage.height.toString());
+            }
+          }
+        }
+        if (blurredBase !== null) {
+          smallBitmap = env.backdrop.toBitmap(blurredBase);
+          if (smallBitmap !== null && baseKey !== null) {
+            env.backdrop.cachePutBitmap(baseKey, smallBitmap);
+          }
+        }
+      }
+      if (smallBitmap !== null) {
+        const fullStart = Date.now();
+        baseBitmap = env.backdrop.toFullResBitmap(smallBitmap, sheetRect, corners);
+        if (baseBitmap !== null && baseFullKey !== null) {
+          env.backdrop.cachePutBitmap(baseFullKey, baseBitmap);
         }
         if (this.props.debugLog === true) {
-          hilog.info(0x0000, 'MiuixGlass', 'sheet base capture=' + (captureDone - baseStart).toString() +
-            'ms blur=' + (blurDone - blurStart).toString() + 'ms cached=false sigma=' + sigma.toFixed(1) +
-            ' image=' + baseImage.width.toString() + 'x' + baseImage.height.toString());
+          hilog.info(0x0000, 'MiuixGlass', 'sheet base full bitmap build=' + (Date.now() - fullStart).toString() + 'ms');
         }
       }
     }
-    if (blurredBase !== null) {
+    if (baseBitmap !== null) {
       const compositeStart = Date.now();
-      env.backdrop.composite(blurredBase, sheetRect, corners);
-      if (this.props.debugLog === true && cachedBase !== null) {
-        hilog.info(0x0000, 'MiuixGlass', 'sheet base cache hit composite=' + (Date.now() - compositeStart).toString() + 'ms');
+      env.backdrop.compositeMaskedBitmap(baseBitmap, sheetRect);
+      if (this.props.debugLog === true && baseHit) {
+        hilog.info(0x0000, 'MiuixGlass', 'sheet base full bitmap hit composite=' + (Date.now() - compositeStart).toString() + 'ms');
       }
     }
     // 玻璃着色（半透明填充）。
@@ -132,36 +156,59 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
     const bandHeight = Math.min(sheetHeight, this.props.headerHeight + this.props.headerOverhang);
     const bandRect = new MiuixRect(0, top, width, bandHeight);
     const bandKey = this.headerCacheKey(env);
-    const cachedBand = bandKey !== null ? env.backdrop.cacheGet(bandKey) : null;
-    let faded: ImageData | null = cachedBand;
-    if (faded === null) {
-      const bandStart = Date.now();
-      const bandImage = env.backdrop.capture(bandRect, downsample);
-      const bandCaptureDone = Date.now();
-      if (bandImage !== null) {
-        const factor = bandImage.width / Math.max(1, bandRect.width * viewport.density);
-        const strong = this.props.progressiveBlur * viewport.density * factor;
-        const progressive = handProgressiveBlurImageData(bandImage, strong, strong * 0.35, 2, 3);
-        faded = handFadeAlphaByVertical(progressive, 0.6);
-        const bandBlurDone = Date.now();
-        if (bandKey !== null) {
-          env.backdrop.cachePut(bandKey, faded);
+    const bandFullKey = bandKey !== null ? bandKey + '|full' : null;
+    let bandBitmap: ImageBitmap | null = bandFullKey !== null ? env.backdrop.cacheGetBitmap(bandFullKey) : null;
+    const bandHit = bandBitmap !== null;
+    if (bandBitmap === null) {
+      let smallBitmap: ImageBitmap | null = bandKey !== null ? env.backdrop.cacheGetBitmap(bandKey) : null;
+      if (smallBitmap === null) {
+        const cachedBand = bandKey !== null ? env.backdrop.cacheGet(bandKey) : null;
+        let faded: ImageData | null = cachedBand;
+        if (faded === null) {
+          const bandStart = Date.now();
+          const bandImage = env.backdrop.capture(bandRect, downsample);
+          const bandCaptureDone = Date.now();
+          if (bandImage !== null) {
+            const factor = bandImage.width / Math.max(1, bandRect.width * viewport.density);
+            const strong = this.props.progressiveBlur * viewport.density * factor;
+            const progressive = handProgressiveBlurImageData(bandImage, strong, strong * 0.35, 2, 3);
+            faded = handFadeAlphaByVertical(progressive, 0.6);
+            const bandBlurDone = Date.now();
+            if (bandKey !== null) {
+              env.backdrop.cachePut(bandKey, faded);
+            }
+            if (this.props.debugLog === true) {
+              hilog.info(0x0000, 'MiuixGlass', 'header band capture=' + (bandCaptureDone - bandStart).toString() +
+                'ms blur=' + (bandBlurDone - bandCaptureDone).toString() + 'ms cached=false sigma=' + strong.toFixed(1) +
+                ' image=' + bandImage.width.toString() + 'x' + bandImage.height.toString());
+            }
+          }
+        }
+        if (faded !== null) {
+          smallBitmap = env.backdrop.toBitmap(faded);
+          if (smallBitmap !== null && bandKey !== null) {
+            env.backdrop.cachePutBitmap(bandKey, smallBitmap);
+          }
+        }
+      }
+      if (smallBitmap !== null) {
+        const fullStart = Date.now();
+        bandBitmap = env.backdrop.toFullResBitmap(smallBitmap, bandRect, corners);
+        if (bandBitmap !== null && bandFullKey !== null) {
+          env.backdrop.cachePutBitmap(bandFullKey, bandBitmap);
         }
         if (this.props.debugLog === true) {
-          hilog.info(0x0000, 'MiuixGlass', 'header band capture=' + (bandCaptureDone - bandStart).toString() +
-            'ms blur=' + (bandBlurDone - bandCaptureDone).toString() + 'ms cached=false sigma=' + strong.toFixed(1) +
-            ' image=' + bandImage.width.toString() + 'x' + bandImage.height.toString());
+          hilog.info(0x0000, 'MiuixGlass', 'header band full bitmap build=' + (Date.now() - fullStart).toString() + 'ms');
         }
       }
     }
-    if (faded !== null) {
+    if (bandBitmap !== null) {
       const compositeStart = Date.now();
-      env.backdrop.composite(faded, bandRect, corners);
-      if (this.props.debugLog === true && cachedBand !== null) {
-        hilog.info(0x0000, 'MiuixGlass', 'header band cache hit composite=' + (Date.now() - compositeStart).toString() + 'ms');
+      env.backdrop.compositeMaskedBitmap(bandBitmap, bandRect);
+      if (this.props.debugLog === true && bandHit) {
+        hilog.info(0x0000, 'MiuixGlass', 'header band full bitmap hit composite=' + (Date.now() - compositeStart).toString() + 'ms');
       }
     }
-
     // Header 前景（标题、关闭、搜索）最后画，保持清晰。
     ctx.save();
     roundRectPath(ctx, sheetRect.x, sheetRect.y, sheetRect.width, sheetRect.height, corners);
@@ -195,8 +242,8 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
       return null;
     }
     return key + '|base|' + env.viewport.width.toFixed(2) + 'x' + env.viewport.height.toFixed(2) + '|' +
-      this.props.heightRatio.toString() + '|' + this.props.baseBlur.toString() + '|' +
-      this.props.downsample.toString() + '|' + (env.viewport.dark ? 'd' : 'l');
+      this.props.heightRatio.toString() + '|' + this.props.cornerRadius.toString() + '|' +
+      this.props.baseBlur.toString() + '|' + this.props.downsample.toString() + '|' + (env.viewport.dark ? 'd' : 'l');
   }
 
   private headerCacheKey(env: MiuixCanvasEnv): string | null {
@@ -205,8 +252,8 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
       return null;
     }
     return key + '|header|' + env.viewport.width.toFixed(2) + 'x' + env.viewport.height.toFixed(2) + '|' +
-      this.props.heightRatio.toString() + '|' + this.props.headerHeight.toString() + '|' +
-      this.props.headerOverhang.toString() + '|' + this.props.scrollOffset.toString() + '|' +
+      this.props.heightRatio.toString() + '|' + this.props.cornerRadius.toString() + '|' +
+      this.props.headerHeight.toString() + '|' + this.props.headerOverhang.toString() + '|' + this.props.scrollOffset.toString() + '|' +
       this.props.progressiveBlur.toString() + '|' + this.props.downsample.toString() + '|' +
       (env.viewport.dark ? 'd' : 'l');
   }

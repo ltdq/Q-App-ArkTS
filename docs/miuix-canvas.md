@@ -48,11 +48,13 @@ pages/MiuixLab.ets + entryability/MiuixLabAbility.ets  独立实验入口
 - 画面（全部由声明式节点构成）：手绘模拟学习页（顶栏标题、书签/目录图标、题卡、选项卡）→ Sheet 打开时先画 scrim，回读 Sheet 区域做手绘玻璃底（60vp 材料模糊意图、`sheetFill` 着色、圆角/描边/顶部高光）；列表内容进入 Header 下方后回读 Header 带，做渐进模糊（32vp 最强、24vp overhang 近似），再画 Header 前景。Header 由节点构成标题、关闭按钮、搜索框；列表节点包含当前标签。
 - 交互：Sheet 打开时点击关闸按钮（38vp 命中区）或遮罩关闭；关闭后点击顶栏目录图标（44vp）打开。点击事件由自绘节点树命中并消费，ArkUI 只处理 Canvas 的触摸事件。
 - 实验帧：`captures/arkts/latest/miuix-canvas-lab-final.jpeg`（节点版打开）、`miuix-canvas-lab-open.jpeg` / `miuix-canvas-lab-closed.jpeg`；根目录 `docs/miuix-canvas.md` 与本文件记录参数。
-- 以 1280×2832、density 3.5 模拟器，最近一次测量（`downsample=8`、2 次盒式模糊、3 层渐进、`imageSmoothingQuality=high`）：
-  - Sheet 玻璃底：capture 约 26–32ms，blur 约 68–72ms，composite 约 26–62ms，合计约 120–166ms（图像 160×280）。
-  - Header 渐进带：capture 约 6ms，blur 约 34–51ms，composite 约 7–16ms，合计约 47–73ms（图像 160×70）。
-  - 缓存：Sheet 底与 Header 带现在按 key 缓存 `ImageData`（`cacheKey` 由调用方保证失效）。缓存命中后重绘只做合成：最近实测 Sheet 底 composite≈104ms、Header composite≈27ms；仍不满足 60fps，下一步要把合成结果也缓存为 `ImageBitmap`、减少临时 OffscreenCanvas 与 putImageData，再考虑滚动增量刷新。
-  - 尚无滚动容器；当前可交互开关 Sheet，但每次重算/合成仍偏慢。
+- 以 1280×2832、density 3.5 模拟器（Canvas 实际 1280×2597，`downsample=8`、2 次盒式模糊、3 层渐进）：
+  - 首次打开 Sheet（无缓存）：base capture≈28ms、blur≈87ms、放大并裁成全分辨率蒙版位图≈81ms；header capture≈6ms、blur≈67ms、全分辨率构建≈19ms；整帧 render≈397ms。
+  - 关闭 Sheet 后重绘：整帧 render≈20ms。
+  - 再次打开（全分辨率蒙版位图命中）：base 合成≈21ms、header 合成≈5ms；整帧 render≈80ms。相比缓存前“命中仍要 104ms+27ms 缩放合成 + 全量 185ms”已有明显改善。
+  - 当前缓存分层：低分辨率模糊 `ImageData` → 低分辨率 `ImageBitmap` → 按圆角裁切的全分辨率蒙版 `ImageBitmap`；全分辨率位图合成时 1:1 绘制、不再缩放/裁剪。缓存 key 由调用方（`cacheKey`）保证底层场景、几何、深浅色、参数不变。
+  - 剩余瓶颈：OffscreenCanvas 整帧绘制 + transfer/贴图（重开帧 80ms 的大部分）、首次打开 397ms、以及尚无滚动增量刷新（每次滚动若改内容需重做 Header 带）。下一轮要评估：缓存可直接上屏的静态层、缓存层直接绘制到宿主 Canvas（移除离屏往返）、预热缓存与滚动按需刷新；纯 ArkTS CPU 渲染要稳定到 60fps 仍需架构性优化。
+  - 尚无滚动容器；当前可交互开关 Sheet。
 - 已确认只手绘实现，不调用系统模糊/材质/滤镜；代码里出现这些 API 只在注释中（说明禁用）。
 - 复现方法见 `ArkTS/README.md` 的「纯 ArkTS 自绘 Miuix（开发中）」。
 

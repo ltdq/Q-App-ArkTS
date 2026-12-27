@@ -1,4 +1,5 @@
 import { LengthMetricsUnit } from '@kit.ArkUI';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   MiuixCanvasColorScheme,
   MiuixCanvasColorsDark,
@@ -75,6 +76,14 @@ export interface MiuixBackdrop {
   // 供组件缓存手绘结果；key 必须包含影响像素的全部输入（调用方负责失效）。
   cacheGet(key: string): ImageData | null;
   cachePut(key: string, image: ImageData): void;
+  // 位图缓存：缓存命中后可直接合成，省去临时 OffscreenCanvas + putImageData + transfer。
+  cacheGetBitmap(key: string): ImageBitmap | null;
+  cachePutBitmap(key: string, bitmap: ImageBitmap): void;
+  toBitmap(image: ImageData): ImageBitmap | null;
+  compositeBitmap(bitmap: ImageBitmap, rect: MiuixRect, corners: MiuixCornerRadii): void;
+  // 把低分辨率模糊位图放大并按目标圆角裁切为全分辨率位图缓存（一次构建，后续 1:1 合成）。
+  toFullResBitmap(bitmap: ImageBitmap, rect: MiuixRect, corners: MiuixCornerRadii): ImageBitmap | null;
+  compositeMaskedBitmap(bitmap: ImageBitmap, rect: MiuixRect): void;
 }
 
 export abstract class MiuixSceneNode extends MiuixLayoutBox {
@@ -145,10 +154,13 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
   private viewport: MiuixViewport | null = null;
   private imageCache: Map<string, ImageData> = new Map();
   private cacheOrder: string[] = [];
+  private bitmapCache: Map<string, ImageBitmap> = new Map();
+  private bitmapOrder: string[] = [];
 
   // 渲染顺序：整棵场景树先画到离屏 Canvas，节点可在绘制中回读像素做手绘玻璃；
   // 最后一次性把结果贴到 ArkUI Canvas 上。
   render(viewport: MiuixViewport, root: MiuixSceneNode, mainCtx: CanvasRenderingContext2D): void {
+    const renderStart = Date.now();
     const density = viewport.density > 0 ? viewport.density : 1;
     const widthPx = Math.max(1, Math.round(viewport.width * density));
     const heightPx = Math.max(1, Math.round(viewport.height * density));
@@ -194,6 +206,7 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
     mainCtx.save();
     mainCtx.drawImage(bitmap, 0, 0, widthPx, heightPx);
     mainCtx.restore();
+    hilog.info(0x0000, 'MiuixCanvas', 'render total=' + (Date.now() - renderStart).toString() + 'ms');
   }
 
   // 宿主把触摸点（vp，相对画布左上角）交给场景树做命中测试；命中即消费，不向底层穿透。
@@ -221,6 +234,54 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
     }
   }
 
+  cacheGetBitmap(key: string): ImageBitmap | null {
+    const bitmap = this.bitmapCache.get(key);
+    return bitmap === undefined ? null : bitmap;
+  }
+
+  cachePutBitmap(key: string, bitmap: ImageBitmap): void {
+    const existing = this.bitmapCache.get(key);
+    if (existing !== undefined && existing !== bitmap) {
+      existing.close();
+    }
+    this.bitmapCache.set(key, bitmap);
+    this.bitmapOrder.push(key);
+    while (this.bitmapOrder.length > 24) {
+      const oldest = this.bitmapOrder.shift();
+      if (oldest !== undefined) {
+        const oldBitmap = this.bitmapCache.get(oldest);
+        if (oldBitmap !== undefined && oldBitmap !== bitmap) {
+          oldBitmap.close();
+        }
+        this.bitmapCache.delete(oldest);
+      }
+    }
+  }
+
+  toBitmap(image: ImageData): ImageBitmap | null {
+    if (image.width <= 0 || image.height <= 0) {
+      return null;
+    }
+    const temp = new OffscreenCanvas(image.width, image.height, LengthMetricsUnit.PX);
+    const tempCtx = temp.getContext('2d', new RenderingContextSettings(true));
+    tempCtx.putImageData(image, 0, 0);
+    return temp.transferToImageBitmap();
+  }
+
+  compositeBitmap(bitmap: ImageBitmap, rect: MiuixRect, corners: MiuixCornerRadii): void {
+    const octx = this.offscreenCtx;
+    if (octx === null || bitmap.width <= 0 || bitmap.height <= 0) {
+      return;
+    }
+    octx.save();
+    octx.imageSmoothingEnabled = true;
+    octx.imageSmoothingQuality = 'high';
+    buildRoundRectPath(octx, rect.x, rect.y, rect.width, rect.height, corners);
+    octx.clip();
+    octx.drawImage(bitmap, rect.x, rect.y, rect.width, rect.height);
+    octx.restore();
+  }
+
   capture(rect: MiuixRect, downsample: number): ImageData | null {
     const octx = this.offscreenCtx;
     if (octx === null || !this.capturing) {
@@ -246,21 +307,43 @@ export class MiuixCanvasRenderer implements MiuixBackdrop {
     return source;
   }
 
-  composite(image: ImageData, rect: MiuixRect, corners: MiuixCornerRadii): void {
+  toFullResBitmap(bitmap: ImageBitmap, rect: MiuixRect, corners: MiuixCornerRadii): ImageBitmap | null {
+    const wPx = Math.max(1, Math.round(rect.width * this.density));
+    const hPx = Math.max(1, Math.round(rect.height * this.density));
+    const temp = new OffscreenCanvas(wPx, hPx, LengthMetricsUnit.PX);
+    const tctx = temp.getContext('2d', new RenderingContextSettings(true));
+    const scaledCorners: MiuixCornerRadii = {
+      topLeft: corners.topLeft * this.density,
+      topRight: corners.topRight * this.density,
+      bottomRight: corners.bottomRight * this.density,
+      bottomLeft: corners.bottomLeft * this.density
+    };
+    tctx.save();
+    tctx.imageSmoothingEnabled = true;
+    tctx.imageSmoothingQuality = 'high';
+    buildRoundRectPath(tctx, 0, 0, wPx, hPx, scaledCorners);
+    tctx.clip();
+    tctx.drawImage(bitmap, 0, 0, wPx, hPx);
+    tctx.restore();
+    return temp.transferToImageBitmap();
+  }
+
+  compositeMaskedBitmap(bitmap: ImageBitmap, rect: MiuixRect): void {
     const octx = this.offscreenCtx;
-    if (octx === null || image.width <= 0 || image.height <= 0) {
+    if (octx === null || bitmap.width <= 0 || bitmap.height <= 0) {
       return;
     }
-    const temp = new OffscreenCanvas(image.width, image.height, LengthMetricsUnit.PX);
-    const tempCtx = temp.getContext('2d', new RenderingContextSettings(true));
-    tempCtx.putImageData(image, 0, 0);
-    const bitmap = temp.transferToImageBitmap();
     octx.save();
-    octx.imageSmoothingEnabled = true;
-    octx.imageSmoothingQuality = 'high';
-    buildRoundRectPath(octx, rect.x, rect.y, rect.width, rect.height, corners);
-    octx.clip();
+    octx.imageSmoothingEnabled = false;
     octx.drawImage(bitmap, rect.x, rect.y, rect.width, rect.height);
     octx.restore();
+  }
+
+  composite(image: ImageData, rect: MiuixRect, corners: MiuixCornerRadii): void {
+    const bitmap = this.toBitmap(image);
+    if (bitmap === null) {
+      return;
+    }
+    this.compositeBitmap(bitmap, rect, corners);
   }
 }
