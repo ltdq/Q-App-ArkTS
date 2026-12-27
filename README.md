@@ -4,6 +4,16 @@ Kotlin/Compose 参考版 Q&A 的 HarmonyOS 原生复刻。工程目标 API 26（
 
 > 当前状态：**完整 UI 已落地并上机验证**。原生 ArkUI 实现 Miuix 组件层、学习/题库/收藏全流程、Edge-to-Edge、浅/深色、手机/平板响应式、与 Kotlin 对齐的平行翻页（无覆盖/视差/淡出）与单克隆共享元素飞行层。核心模型（UUID/JSON/SQLite/状态层）沿用已完成的核心层，见 [API.md](./API.md)；核心自测 **36/36 通过**。生成式 token 来自 `design/miuix-tokens.json`（`miuix/MiuixTokens.ets`、`miuix_color.json`、`resources` 派生色），不要手改生成物。
 
+## 纯 ArkTS 自绘 Miuix（开发中，实验入口）
+
+> 目标与架构见 [docs/miuix-canvas.md](./docs/miuix-canvas.md)。当前旧 `miuix/`（ArkUI 组件 + 系统材质）仍是 Q-App 默认实现，新引擎在独立实验入口验证，不改变 `EntryAbility`。
+
+- 新目录 `entry/src/main/ets/miuix/canvas/`：`MiuixCanvasCore`（离屏场景渲染 + 像素回读）、`MiuixScene`（MiuixScaffold 槽位脚手架）、`MiuixGlassSheet`（手绘玻璃 BottomSheet）、`MiuixBlur`（纯 ArkTS 可分离盒式模糊/渐进模糊/alpha 淡出）、`MiuixDraw`、`MiuixCanvasHost`；生成器新增 light/dark `MiuixCanvasColors.ets`。
+- 实验页 `pages/MiuixLab.ets` + `MiuixLabAbility`：模拟学习页 + 目录 BottomSheet，含手绘玻璃底与 Header 渐进模糊；**不调用系统 blur/材质/滤镜 API**，也不使用 Canvas `.filter`。
+- 启动：构建安装后 `hdc -t 127.0.0.1:5555 shell aa start -a MiuixLabAbility -b org.cy.qna`。
+- 已知：AGSL 级别自定义 shader 在 API 26 的纯 ArkTS 2D 中不存在（`ShaderEffect` 仅固定渐变/图像/合成；自定义片元 shader 需 XComponent + 原生 GLES，非纯 ArkTS；ArkGraphics3D 自定义 GLSL 只用于 3D）。当前手绘切片在模拟器上首次重绘约 0.2–0.3s（可优化的 CPU 盒式模糊），暂未做缓存/滚动增量；布局节点、输入桥与组件迁移仍在进行。
+- 实验截图归档工作区 `captures/arkts/latest/`（`miuix-canvas-lab-*.jpeg`）。
+
 ## 功能总览
 
 - **学习页**：顶栏（题库名、收藏/管理收藏、题目目录）、题干卡（topic/heading + Markdown/LaTeX 富文本）、选项卡（A/B/C/D 单选、错误选项红 X、正确项实心蓝圈、答后锁定）、讲解卡（`答案 X` / `答对了，答案是 X` / `你选了 X，答案是 Y` + 解析）、滚动后顶栏玻璃底 + 模糊。作答后自动展开讲解、「查看/收起讲解」切换；上一题/下一题/末题「从头浏览」、首题禁用。

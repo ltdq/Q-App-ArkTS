@@ -32,6 +32,15 @@
             ]
           }
         ]
+      },
+      {
+        "name": "MiuixLabAbility",
+        "srcEntry": "./ets/entryability/MiuixLabAbility.ets",
+        "description": "$string:module_desc",
+        "exported": true,
+        "startWindowIcon": "$media:startIcon",
+        "startWindowBackground": "$color:start_window_background",
+        "orientation": "auto_rotation"
       }
     ]
   }

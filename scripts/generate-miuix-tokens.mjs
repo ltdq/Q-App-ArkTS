@@ -32,6 +32,49 @@ const colorEntries = [
   ...derivedColors.map(([name, light, dark]) => ({ name, light, dark }))
 ];
 
+
+// 供纯 ArkTS 自绘层使用的 Canvas 颜色表（由同一份 token 生成，禁止手改）。
+function canvasColor(value) {
+  if (typeof value !== 'string') return String(value);
+  const text = value.trim();
+  if (!text.startsWith('#')) return text;
+  const hex = text.slice(1);
+  if (hex.length === 8) {
+    const a = parseInt(hex.slice(0, 2), 16);
+    const r = parseInt(hex.slice(2, 4), 16);
+    const g = parseInt(hex.slice(4, 6), 16);
+    const b = parseInt(hex.slice(6, 8), 16);
+    return `rgba(${r}, ${g}, ${b}, ${(a / 255).toFixed(6)})`;
+  }
+  if (hex.length === 6) {
+    const r = parseInt(hex.slice(0, 2), 16);
+    const g = parseInt(hex.slice(2, 4), 16);
+    const b = parseInt(hex.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, 1.000000)`;
+  }
+  return text;
+}
+
+function canvasPalette(name, theme) {
+  const rows = colorEntries.map((entry) => `  ${entry.name}: '${canvasColor(theme === 'light' ? entry.light : entry.dark)}',`).join('\n');
+  return `export const ${name}: MiuixCanvasColorScheme = {\n${rows}\n};`;
+}
+
+function canvasColorSource() {
+  const fields = colorEntries.map((entry) => `  ${entry.name}: string;`).join('\n');
+  return `// 由 scripts/generate-miuix-tokens.mjs 从 design/miuix-tokens.json 生成，请勿手改。
+// 供纯 ArkTS 自绘 Miuix 渲染层使用的颜色表；颜色已转换为 Canvas 可用的 rgba() 字符串。
+
+export interface MiuixCanvasColorScheme {
+${fields}
+}
+
+${canvasPalette('MiuixCanvasColorsLight', 'light')}
+
+${canvasPalette('MiuixCanvasColorsDark', 'dark')}
+`;
+}
+
 function colorResource(entries, theme) {
   return JSON.stringify({ color: entries.map((entry) => ({ name: resourceName(entry.name), value: theme === 'light' ? entry.light : entry.dark })) }, null, 2) + '\n';
 }
@@ -172,7 +215,8 @@ ${appLines}
 const outputs = [
   [join(root, 'entry/src/main/resources/base/element/miuix_color.json'), colorFile],
   [join(root, 'entry/src/main/resources/dark/element/miuix_color.json'), darkColorFile],
-  [join(root, 'entry/src/main/ets/miuix/MiuixTokens.ets'), out]
+  [join(root, 'entry/src/main/ets/miuix/MiuixTokens.ets'), out],
+  [join(root, 'entry/src/main/ets/miuix/canvas/MiuixCanvasColors.ets'), canvasColorSource()]
 ];
 
 let failed = false;

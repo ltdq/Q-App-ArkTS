@@ -1,0 +1,61 @@
+# Miuix 纯 ArkTS 自绘引擎（开发中）
+
+> 状态：**第一阶段（渲染内核 + 手绘模糊 + BottomSheet 垂直切片）**。旧的 ArkUI `miuix/` 组件层仍是 Q-App 默认实现；新引擎在 `MiuixLabAbility` 中独立验证，尚未替换应用页面。
+> 目标：创建名为 `miuix` 的纯 ArkTS 自绘组件库，沿用 MiuiX 的声明式 Scaffold/Surface/主题/token 脚手架；所有玻璃、模糊与渐进模糊由自己的代码绘制，不调用系统模糊/材质/着色器 API。最终全量迁移 Q-App。
+
+## 1. 为什么不用系统模糊 / ArkTS 有没有 AGSL
+
+在本机 HarmonyOS SDK 26.0.1.130（API 26）的公开 ArkTS 声明和 `native_drawing` 头文件中确认：
+
+- `@ohos.graphics.drawing.ShaderEffect` 只提供固定着色器：纯色、线/径/扇/锥形渐变、图像与合成着色器（`createComposeShader` 等）；**没有 RuntimeShader / RuntimeEffect / AGSL 一类可编译自定义片元代码的接口**。
+- `ImageFilter` 提供固定的 blur/offset/blend/color 等参数化图像滤镜；`MaskFilter`/`PathEffect` 同理。它们是系统实现的滤镜，不是可编程 shader。
+- `@ohos.graphics.uiEffect` 公开的 `Filter`/`VisualEffect` 只有系统模糊、亮度、背景色混合、边框高光、颜色渐变等固定效果。
+- 原生 NDK 的 `native_drawing` 头文件也没有 runtime shader / 自定义 shader 编译接口（GPU 离屏 Canvas 可用，但绘制效果仍是上述固定能力）。
+- 自定义 GLSL 只在 ArkGraphics3D（3D 材质）里公开；2D UI 真正写自定义片元着色器需要 **XComponent + EGL/OpenGL ES/Vulkan（C++/NAPI）**，ArkTS 不能直接调用 GLES。Flutter 能用 RuntimeShader 是因为自带 Skia 渲染器，不是 ArkUI 能力。
+- 因此，**纯 ArkTS 2D 没有 AGSL 等价接口**。本引擎走纯 ArkTS：自己拥有画布像素，自己写模糊算法/多级渐进模糊/遮罩；不调用 `backdropBlur`/`backgroundBlurStyle`/`linearGradientBlur`/`ImageFilter`/`uiEffect.Filter`/Canvas `.filter` 等。
+- 若后续要求 AGSL 级折射/单遍可变半径模糊，只能引入 XComponent + 原生 GLES 着色器（不属于纯 ArkTS）；当前不做，先在纯 ArkTS 路线上验证与优化。
+
+参考：[ShaderEffect 文档](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-references/arkts-apis-graphics-drawing-shadereffect)、[XComponent 自定义渲染](https://developer.huawei.com/consumer/en/doc/doccenter-capabilities/napi-xcomponent-guidelines)、[复杂绘制效果（ArkTS）](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/complex-drawing-effect-arkts)。
+
+## 2. 架构
+
+```
+miuix/canvas/
+  MiuixCanvasCore.ets     MiuixSceneNode 基类、Viewport、MiuixBackdrop、离屏渲染器
+  MiuixScene.ets          声明式脚手架：MiuixScaffold(topBar/content/overlay) + MiuixPaint
+  MiuixGlassSheet.ets     手绘 Glass BottomSheet（玻璃底 + Header 渐进模糊）
+  MiuixBlur.ets           手绘模糊：可分离盒式模糊、降采样、多级渐进模糊、alpha 淡出
+  MiuixDraw.ets           圆角路径、字体、逐字换行、多行绘制等公共绘制工具
+  MiuixCanvasColors.ets   由 token 生成的 Canvas 颜色表（light/dark）
+  MiuixCanvasHost.ets     ArkUI 宿主：只提供 Canvas 与尺寸/深浅色环境
+components/MiuixLabScene.ets  实验页（模拟学习页 + 目录 BottomSheet）
+pages/MiuixLab.ets + entryability/MiuixLabAbility.ets  独立实验入口
+```
+
+- 整个视图树（Scene）交给 `MiuixCanvasRenderer`：先绘到一块全尺寸 `OffscreenCanvas`（PX 单位，按密度缩放后在 vp 坐标绘制），通过 `MiuixBackdrop.capture()` 让节点在绘制中途回读当前画布像素；最终一次性贴到 ArkUI 的 `Canvas` 上。节点拿到 `MiuixCanvasEnv`，不直接接触宿主。
+- `MiuixScaffold` 保留 MiuiX 的槽位模型（topBar/content/overlay），玻璃/浮层层在 overlay。下一阶段把真实节点树与布局补上，替换当前的 painter 回调。
+- 颜色从 canonical `design/miuix-tokens.json` 由生成器新增输出 `MiuixCanvasColors.ets`（ARGB → rgba），复用同一套 token；不用手写颜色。
+- 手绘模糊算法：先降采样，再对预乘 alpha 的 RGBA 做 2 次可分离盒式模糊（滑动窗口、O(N)）；渐进模糊在 3 个半径层之间按 y 平滑插值，再对底部做 alpha 淡出，让清晰底层显露，避免低分辨率模糊层的块状感。全部是 ArkTS 算术，没有系统图像滤镜。
+- 离屏全量绘制后当前帧才能回读像素；系统 `backdropBlur` 不存在于新代码，也不允许使用。
+
+## 3. 当前垂直切片
+
+- 实验入口：构建安装后执行
+  `hdc -t 127.0.0.1:5555 shell aa start -a MiuixLabAbility -b org.cy.qna`
+  默认 `EntryAbility` 不受影响。
+- 画面：手绘模拟学习页（顶栏标题、书签/目录图形、题卡、选项卡）→ Sheet 打开时先画 scrim，回读 Sheet 区域做手绘玻璃底（60vp 材料模糊意图、`sheetFill` 着色、圆角/描边/顶部高光）；列表内容进入 Header 下方后回读 Header 带，做渐进模糊（32vp 最强、24vp overhang 近似），再画 Header 前景。Header 顶部含标题、关闭、搜索框；列表含当前标签。
+- 实验帧：`captures/arkts/latest/miuix-canvas-lab-*.jpeg`（含早期未优化帧）；根目录 `docs/miuix-canvas.md` 与本文件记录参数。
+- 以 1280×2832、density 3.5 模拟器，最近一次测量（`downsample=8`、2 次盒式模糊、3 层渐进、`imageSmoothingQuality=high`）：
+  - Sheet 玻璃底：capture 约 26–32ms，blur 约 68–72ms，composite 约 26–62ms，合计约 120–166ms（图像 160×280）。
+  - Header 渐进带：capture 约 6ms，blur 约 34–51ms，composite 约 7–16ms，合计约 47–73ms（图像 160×70）。
+  - 这是**每次重绘**的成本，尚无可复用的缓存；当前仅静态展示，不足以支撑 60fps 滚动/动画。需要下一阶段做缓存/按需刷新/更小区域采样（或引入 native shader 加速，但那非纯 ArkTS）。
+- 已确认只手绘实现，不调用系统模糊/材质/滤镜；代码里出现这些 API 只在注释中（说明禁用）。
+- 复现方法见 `ArkTS/README.md` 的「纯 ArkTS 自绘 Miuix（开发中）」。
+
+## 4. 下一阶段（按顺序）
+
+1. 渲染内核补全：场景节点基础（Frame/Column/Row/Text/Surface）、布局与测量、命中测试/点击、滚动容器与按需重绘；ArkUI 桥只保留输入法与无障碍覆盖层。
+2. 性能：玻璃底缓存（页面静止时只算一次）、滚动时仅更新 Header 带、增量/分块采样、减少 composite 临时 Canvas 次数；对帧耗时做基准回归后再谈动画。
+3. 组件迁移：`Surface`、`Card`、`Button`、`TextField`、`NavigationBar`、`Sheet`、`Popup`、侧栏等逐一改为自绘节点，并保留 ArkUI 文本输入/IME 与语义桥。
+4. Q&A 页面迁移：学习页/题库/目录/收藏/侧栏/宽屏逐页替换；旧 `miuix/` 作为对照保留到功能对齐。
+5. 验证、文档、推送与可复现的自动断言（禁止系统 blur API 的 grep 检查、性能门槛、关键截图）。
