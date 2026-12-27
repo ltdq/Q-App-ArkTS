@@ -8,7 +8,7 @@ import { buildMiuixLibraryLabScene } from '../components/MiuixLibraryLabScene';
 import { MiuixSceneNode, MiuixViewport } from '../miuix/canvas/MiuixCanvasCore';
 import { getStudyModel } from '../state/QnaStore';
 import { AppState, StudyModel } from '../state/StudyModel';
-import { Bank } from '../model/Models';
+import { Bank, SEARCH_PAGE_SIZE, SearchHit } from '../model/Models';
 
 // 自绘 Q-App 统一入口：学习页与题库/收藏页共用真实 StudyModel 与底部“学习/题库”导航。
 @Entry
@@ -29,6 +29,9 @@ struct MiuixAppPage {
   @State private libTab: number = 0;
   @State private libQuery: string = '';
   @State private libSearchFocused: boolean = false;
+  @State private libHits: SearchHit[] = [];
+  @State private libHitsDone: boolean = true;
+  @State private libHitsLoading: boolean = false;
   @State private libSelectedId: string = '';
   @State private libScrollOffset: number = 0;
   @State private dialogMode: number = 0;
@@ -46,6 +49,8 @@ struct MiuixAppPage {
   @State private version: number = 0;
   private lastItemId: string = '';
   private importUri: string = '';
+  private searchTimer: number = -1;
+  private searchSeq: number = 0;
   private model: StudyModel | null = null;
   private unsubscribe: (() => void) | null = null;
   private unsubscribeMessages: (() => void) | null = null;
@@ -74,6 +79,11 @@ struct MiuixAppPage {
       this.unsubscribeMessages();
       this.unsubscribeMessages = null;
     }
+    if (this.searchTimer >= 0) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = -1;
+    }
+    this.searchSeq++;
     this.model = null;
   }
 
@@ -116,6 +126,14 @@ struct MiuixAppPage {
     this.version++;
   }
 
+  private currentItemId(): string {
+    const study = this.app.study;
+    if (study !== null && study.items.length > 0) {
+      return study.items[study.position].id;
+    }
+    return '';
+  }
+
   private findBank(id: string): Bank | null {
     for (let i = 0; i < this.app.banks.length; i++) {
       if (this.app.banks[i].id === id) {
@@ -128,6 +146,7 @@ struct MiuixAppPage {
   private closeToStudy(): void {
     this.sheetOpen = false;
     this.studySearchFocused = false;
+    this.libSearchFocused = false;
     this.page = 0;
     this.barRevision++;
     this.version++;
@@ -144,6 +163,7 @@ struct MiuixAppPage {
     // 切到题库页：结束学习页 Sheet 与输入态，避免隐藏的输入覆盖层残留。
     this.sheetOpen = false;
     this.studySearchFocused = false;
+    this.libSearchFocused = false;
     this.page = 1;
     this.barRevision++;
     this.version++;
@@ -322,7 +342,112 @@ struct MiuixAppPage {
     }
     this.libQuery = text;
     this.libScrollOffset = 0;
+    this.restartLibSearch();
     this.version++;
+  };
+
+  private restartLibSearch(): void {
+    if (this.searchTimer >= 0) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = -1;
+    }
+    this.searchSeq++;
+    const seq = this.searchSeq;
+    const query = this.libQuery.trim();
+    this.libHits = [];
+    this.libHitsLoading = query.length > 0;
+    this.libHitsDone = query.length === 0;
+    this.dataRevision++;
+    if (!this.libSearchFocused) {
+      this.barRevision++;
+    }
+    const model = this.model;
+    if (query.length === 0 || model === null) {
+      return;
+    }
+    this.searchTimer = setTimeout((): void => {
+      this.searchTimer = -1;
+      this.runLibSearch(query, seq);
+    }, 140);
+  }
+
+  private runLibSearch(query: string, seq: number): void {
+    const model = this.model;
+    if (model === null) {
+      this.libHitsLoading = false;
+      this.version++;
+      return;
+    }
+    model.search(query, 0).then((page: SearchHit[]): void => {
+      if (seq !== this.searchSeq) {
+        return;
+      }
+      this.libHits = page;
+      this.libHitsDone = page.length < SEARCH_PAGE_SIZE;
+      this.libHitsLoading = false;
+      this.dataRevision++;
+      if (!this.libSearchFocused) {
+        this.barRevision++;
+      }
+      this.version++;
+    }).catch((): void => {
+      if (seq !== this.searchSeq) {
+        return;
+      }
+      this.libHitsLoading = false;
+      this.libHitsDone = true;
+      this.dataRevision++;
+      this.version++;
+    });
+  }
+
+  private onLoadMoreHits = (): void => {
+    const query = this.libQuery.trim();
+    const model = this.model;
+    if (query.length === 0 || this.libHitsDone || this.libHitsLoading || model === null) {
+      return;
+    }
+    const seq = this.searchSeq;
+    const after = this.libHits.length > 0 ? this.libHits[this.libHits.length - 1].cursor : 0;
+    this.libHitsLoading = true;
+    this.version++;
+    model.search(query, after).then((page: SearchHit[]): void => {
+      if (seq !== this.searchSeq) {
+        return;
+      }
+      this.libHits = this.libHits.concat(page);
+      this.libHitsDone = page.length < SEARCH_PAGE_SIZE;
+      this.libHitsLoading = false;
+      this.dataRevision++;
+      if (!this.libSearchFocused) {
+        this.barRevision++;
+      }
+      this.version++;
+    }).catch((): void => {
+      if (seq !== this.searchSeq) {
+        return;
+      }
+      this.libHitsLoading = false;
+      this.libHitsDone = true;
+      this.dataRevision++;
+      this.version++;
+    });
+  };
+
+  private onOpenHit = (hit: SearchHit): void => {
+    const model = this.model;
+    if (model === null) {
+      return;
+    }
+    this.libSearchFocused = false;
+    this.menuId = '';
+    this.version++;
+    model.openQuestion(hit.bankId, hit.id).then((): void => {
+      if (this.page === 1) {
+        this.onSelectPage(0);
+      }
+    }).catch((): void => {
+    });
   };
 
   private onLibSearchFocus = (): void => {
@@ -624,7 +749,11 @@ struct MiuixAppPage {
       loadError: this.app.loadError ?? '',
       dataRevision: this.dataRevision,
       dialogBankName: this.dialogBankName,
-      dialogBankIsList: this.dialogBankIsList
+      dialogBankIsList: this.dialogBankIsList,
+      hits: this.libHits,
+      hitsDone: this.libHitsDone,
+      hitsLoading: this.libHitsLoading,
+      currentItemId: this.currentItemId()
     }, {
       onTabChange: this.onLibTabChange,
       onQueryChange: this.onLibQueryChange,
@@ -644,7 +773,9 @@ struct MiuixAppPage {
       onMenuRename: this.onMenuRename,
       onMenuRemove: this.onMenuRemove,
       onMenuDismiss: this.onMenuDismiss,
-      onSelectPage: this.onSelectPage
+      onSelectPage: this.onSelectPage,
+      onOpenHit: this.onOpenHit,
+      onLoadMoreHits: this.onLoadMoreHits
     });
   }
 

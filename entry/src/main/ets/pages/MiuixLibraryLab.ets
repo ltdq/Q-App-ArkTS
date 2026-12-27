@@ -7,7 +7,7 @@ import { buildMiuixLibraryLabScene } from '../components/MiuixLibraryLabScene';
 import { MiuixSceneNode, MiuixViewport } from '../miuix/canvas/MiuixCanvasCore';
 import { getStudyModel } from '../state/QnaStore';
 import { AppState, StudyModel } from '../state/StudyModel';
-import { Bank } from '../model/Models';
+import { Bank, SEARCH_PAGE_SIZE, SearchHit } from '../model/Models';
 
 @Entry
 @Component
@@ -16,6 +16,9 @@ struct MiuixLibraryLabPage {
   @State private tab: number = 0;
   @State private query: string = '';
   @State private searchFocused: boolean = false;
+  @State private hits: SearchHit[] = [];
+  @State private hitsDone: boolean = true;
+  @State private hitsLoading: boolean = false;
   @State private selectedId: string = '';
   @State private scrollOffset: number = 0;
   @State private dialogMode: number = 0;
@@ -33,6 +36,8 @@ struct MiuixLibraryLabPage {
   @State private dataRevision: number = 0;
   @State private version: number = 0;
   private importUri: string = '';
+  private searchTimer: number = -1;
+  private searchSeq: number = 0;
   private model: StudyModel | null = null;
   private unsubscribe: (() => void) | null = null;
   private unsubscribeMessages: (() => void) | null = null;
@@ -61,6 +66,11 @@ struct MiuixLibraryLabPage {
       this.unsubscribeMessages();
       this.unsubscribeMessages = null;
     }
+    if (this.searchTimer >= 0) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = -1;
+    }
+    this.searchSeq++;
     this.model = null;
   }
 
@@ -99,8 +109,118 @@ struct MiuixLibraryLabPage {
     }
     this.query = text;
     this.scrollOffset = 0;
+    this.restartSearch();
     this.version++;
   };
+
+  private restartSearch(): void {
+    if (this.searchTimer >= 0) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = -1;
+    }
+    this.searchSeq++;
+    const seq = this.searchSeq;
+    const query = this.query.trim();
+    this.hits = [];
+    this.hitsLoading = query.length > 0;
+    this.hitsDone = query.length === 0;
+    this.dataRevision++;
+    if (!this.searchFocused) {
+      this.barRevision++;
+    }
+    const model = this.model;
+    if (query.length === 0 || model === null) {
+      return;
+    }
+    this.searchTimer = setTimeout((): void => {
+      this.searchTimer = -1;
+      this.runSearch(query, seq);
+    }, 140);
+  }
+
+  private runSearch(query: string, seq: number): void {
+    const model = this.model;
+    if (model === null) {
+      this.hitsLoading = false;
+      this.version++;
+      return;
+    }
+    model.search(query, 0).then((page: SearchHit[]): void => {
+      if (seq !== this.searchSeq) {
+        return;
+      }
+      this.hits = page;
+      this.hitsDone = page.length < SEARCH_PAGE_SIZE;
+      this.hitsLoading = false;
+      this.dataRevision++;
+      if (!this.searchFocused) {
+        this.barRevision++;
+      }
+      this.version++;
+    }).catch((): void => {
+      if (seq !== this.searchSeq) {
+        return;
+      }
+      this.hitsLoading = false;
+      this.hitsDone = true;
+      this.dataRevision++;
+      this.version++;
+    });
+  }
+
+  private onLoadMoreHits = (): void => {
+    const query = this.query.trim();
+    const model = this.model;
+    if (query.length === 0 || this.hitsDone || this.hitsLoading || model === null) {
+      return;
+    }
+    const seq = this.searchSeq;
+    const after = this.hits.length > 0 ? this.hits[this.hits.length - 1].cursor : 0;
+    this.hitsLoading = true;
+    this.version++;
+    model.search(query, after).then((page: SearchHit[]): void => {
+      if (seq !== this.searchSeq) {
+        return;
+      }
+      this.hits = this.hits.concat(page);
+      this.hitsDone = page.length < SEARCH_PAGE_SIZE;
+      this.hitsLoading = false;
+      this.dataRevision++;
+      if (!this.searchFocused) {
+        this.barRevision++;
+      }
+      this.version++;
+    }).catch((): void => {
+      if (seq !== this.searchSeq) {
+        return;
+      }
+      this.hitsLoading = false;
+      this.hitsDone = true;
+      this.dataRevision++;
+      this.version++;
+    });
+  };
+
+  private onOpenHit = (hit: SearchHit): void => {
+    const model = this.model;
+    if (model === null) {
+      return;
+    }
+    this.searchFocused = false;
+    this.version++;
+    model.openQuestion(hit.bankId, hit.id).then((): void => {
+      this.getUIContext().getPromptAction().showToast({ message: '已定位题目；学习页在统一入口中查看', duration: 2000 });
+    }).catch((): void => {
+    });
+  };
+
+  private currentItemId(): string {
+    const study = this.app.study;
+    if (study !== null && study.items.length > 0) {
+      return study.items[study.position].id;
+    }
+    return '';
+  }
 
   private onSearchFocus = (): void => {
     if (this.searchFocused) {
@@ -368,7 +488,11 @@ struct MiuixLibraryLabPage {
             loadError: this.app.loadError ?? '',
             dataRevision: this.dataRevision,
             dialogBankName: this.dialogBankName,
-            dialogBankIsList: this.dialogBankIsList
+            dialogBankIsList: this.dialogBankIsList,
+            hits: this.hits,
+            hitsDone: this.hitsDone,
+            hitsLoading: this.hitsLoading,
+            currentItemId: this.currentItemId()
           }, {
             onTabChange: this.onTabChange,
             onQueryChange: this.onQueryChange,
@@ -388,7 +512,9 @@ struct MiuixLibraryLabPage {
             onMenuRename: this.onMenuRename,
             onMenuRemove: this.onMenuRemove,
             onMenuDismiss: this.onMenuDismiss,
-            onSelectPage: this.onSelectPage
+            onSelectPage: this.onSelectPage,
+            onOpenHit: this.onOpenHit,
+            onLoadMoreHits: this.onLoadMoreHits
           }),
         sceneVersion: this.version
       })
