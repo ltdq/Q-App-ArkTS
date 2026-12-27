@@ -35,6 +35,9 @@ export interface MiuixGlassSheetProps {
   cacheKey?: string;
   // 仅影响 Header 渐进带内容的修订号（子内容/滚动变化时由调用方更新）；base 玻璃不重算。
   contentRevision?: string;
+  // 拖动列表期间冻结 Header 带的采样位置，避免每帧重算渐进模糊；松手后恢复。
+  headerFrozen?: boolean;
+  headerFreezeOffset?: number;
   // 点击 Sheet 外遮罩的回调（可为空；Sheet 打开时始终消费点击，避免穿透到底层页面）。
   onScrimTap?: (() => void) | null;
   // 列表纵向滚动：拖动时回传新的 scrollOffset；拖动结束回传一次，供调用方刷新 Header 修订缓存。
@@ -260,9 +263,11 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
     if (key === undefined || key.length === 0) {
       return null;
     }
+    const headerScroll = this.props.headerFrozen === true ?
+      (this.props.headerFreezeOffset ?? this.props.scrollOffset) : this.props.scrollOffset;
     return key + '|header|' + env.viewport.width.toFixed(2) + 'x' + env.viewport.height.toFixed(2) + '|' +
       this.props.heightRatio.toString() + '|' + this.props.cornerRadius.toString() + '|' +
-      this.props.headerHeight.toString() + '|' + this.props.headerOverhang.toString() + '|' + this.props.scrollOffset.toString() + '|' +
+      this.props.headerHeight.toString() + '|' + this.props.headerOverhang.toString() + '|' + headerScroll.toString() + '|' +
       this.props.progressiveBlur.toString() + '|' + this.props.downsample.toString() + '|' +
       (this.props.contentRevision ?? '') + '|' + (env.viewport.dark ? 'd' : 'l');
   }

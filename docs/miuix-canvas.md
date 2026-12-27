@@ -1,6 +1,6 @@
 # Miuix 纯 ArkTS 自绘引擎（开发中）
 
-> 状态：**第一阶段（节点布局内核 + 手绘模糊 + BottomSheet 垂直切片 + 点击/拖动/长按/重绘闭环 + 缓存直写快路径 + 输入法桥 + Sheet 列表滚动 + 自绘基础组件层 + 题库/收藏页玻璃底手机栏 + 玻璃对话框/菜单）**；题库/收藏实验页已接入真实 `StudyModel` 题库/题单数据与重命名、移除、导入入口、新建题单。旧的 ArkUI `miuix/` 组件层仍是 Q-App 默认实现；新引擎在 `MiuixLabAbility` 与 `MiuixLibraryLabAbility` 中独立验证，尚未替换应用页面。
+> 状态：**第一阶段（节点布局内核 + 手绘模糊 + BottomSheet 垂直切片 + 点击/拖动/长按/重绘闭环 + 缓存直写快路径 + 输入法桥 + Sheet 列表滚动 + 自绘基础组件层 + 题库/收藏与学习页玻璃底手机栏 + 玻璃对话框/菜单）**；学习页与题库/收藏页均已接入真实 `StudyModel`（学习页：作答/答案高亮/解析/上一题下一题/真实目录与搜索；题库页：题库/题单列表、重命名/移除、导入入口、新建题单）。旧的 ArkUI `miuix/` 组件层仍是 Q-App 默认实现；新引擎在 `MiuixLabAbility` 与 `MiuixLibraryLabAbility` 中独立验证，尚未替换应用页面。
 > 目标：创建名为 `miuix` 的纯 ArkTS 自绘组件库，沿用 MiuiX 的声明式 Scaffold/Surface/主题/token 脚手架；所有玻璃、模糊与渐进模糊由自己的代码绘制，不调用系统模糊/材质/着色器 API。最终全量迁移 Q-App。
 
 ## 1. 为什么不用系统模糊 / ArkTS 有没有 AGSL
@@ -36,7 +36,7 @@ miuix/canvas/
   MiuixDraw.ets           圆角路径、字体、逐字换行、多行绘制等公共绘制工具
   MiuixCanvasColors.ets   由 token 生成的 Canvas 颜色表（light/dark）
   MiuixCanvasHost.ets     ArkUI 宿主：只提供 Canvas 与尺寸/深浅色环境
-components/MiuixLabScene.ets  实验页（模拟学习页 + 目录 BottomSheet）
+components/MiuixLabScene.ets  学习页（真实 StudyModel 题目/选项/解析 + 真实目录 BottomSheet）
 pages/MiuixLab.ets + entryability/MiuixLabAbility.ets  独立实验入口
 ```
 
@@ -64,11 +64,12 @@ pages/MiuixLab.ets + entryability/MiuixLabAbility.ets  独立实验入口
 - 实验入口：构建安装后执行
   `hdc -t 127.0.0.1:5555 shell aa start -a MiuixLabAbility -b org.cy.qna`
   默认 `EntryAbility` 不受影响。
-- 画面（全部由声明式节点构成，实验页已改用新组件层）：手绘模拟学习页（`MiuixTopAppBar` + 书签/目录 `MiuixIconButton`、`MiuixCard` 题卡与选项卡、`MiuixDivider` 行分隔、`MiuixRadioButton`）→ Sheet 打开时先画 scrim，回读 Sheet 区域做手绘玻璃底（60vp 材料模糊意图、`sheetFill` 着色、圆角/描边/顶部高光）；列表内容进入 Header 下方后回读 Header 带，做渐进模糊（32vp 最强、24vp overhang 近似），再画 Header 前景。Header 由节点构成标题、关闭按钮、搜索框；列表节点包含当前标签。
-- 交互：Sheet 打开时点击关闭按钮（38vp 命中区）或遮罩关闭；关闭后点击顶栏目录图标（44vp）打开。点击事件由自绘节点树命中并消费，ArkUI 只处理 Canvas 的触摸事件。
-- 搜索：搜索框由复用组件 `MiuixSearchField`（Stack：自绘背景/放大镜/文字 + 透明原生 TextInput 叠层）组成；输入时页面实时过滤目录（无匹配时显示空状态），聚焦时自绘边框变为主色。输入期间 Header 的渐进带使用固定修订键（`contentRevision='search-editing'`），失焦后按最终查询重算，避免每次按键都回退离屏重做渐进模糊。
+- 画面（全部由声明式节点构成）：真实学习页（`MiuixTopAppBar` + 目录 `MiuixIconButton`、`MiuixCard` 题卡/选项卡/解析卡、`MiuixDivider` 行分隔、`MiuixRadioButton`、`MiuixScroll`、底部 `MiuixPhoneBar` 学习操作胶囊）→ Sheet 打开时先画 scrim，回读 Sheet 区域做手绘玻璃底（60vp 材料模糊意图、`sheetFill` 着色、圆角/描边/顶部高光）；真实目录内容进入 Header 下方后回读 Header 带，做渐进模糊（32vp 最强、24vp overhang 近似），再画 Header 前景。Header 由节点构成标题、关闭按钮、搜索框。
+- 交互：Sheet 打开时点击关闭按钮（38vp 命中区）或遮罩关闭；关闭后点击顶栏目录图标（44vp）打开。目录行点击调用 `model.focus(index)` 并关闭 Sheet；底部栏上一题/下一题/查看讲解与选项作答均走真实模型。点击事件由自绘节点树命中并消费，ArkUI 只处理 Canvas 的触摸事件。
+- 搜索与目录窗口化：搜索框由复用组件 `MiuixSearchField` 组成；输入时用 `questionMatches` 实时过滤真实 173 题目录（无匹配显示空状态），聚焦时自绘边框变为主色。输入期间 Header 的渐进带使用固定修订键（`contentRevision='search-editing'`），失焦后按最终查询重算。为支持大题库，目录采用固定行高（104vp + 8vp gap）的窗口化：只构建可视区附近约 5–11 行，用顶部/底部 `MiuixSpacer` 保持总滚动高度；实测 173 题滚动时行位置无空洞/重叠。拖动目录时通过 `headerFrozen/headerFreezeOffset` 冻结 Header 带采样偏移，松手后解除并重算一次，修复此前每帧重算渐进模糊导致的≈160ms/帧。
+- **学习页滚动与底栏**：学习页内容放在 `MiuixScroll` 中；解析较长时可滚动到底。滚动拖动期间底栏玻璃底保持缓存（实测直写≈8–9ms/帧），滚动结束/模型作答或换题后 `barRevision` 递增并离屏重建底栏。
 - 滚动：初始列表 10 条题目；在 Header 下方拖动可纵向滚动，行滑入 Header 下方后被渐进带虚化。拖动期间 Header 修订键保持不变，热帧继续直写（实测 11–15ms/帧）；松手后 `onScrollEnd` 更新修订键，离屏重建一次 Header 渐进带（实测约 150–165ms），随后回到直写。拖动开始处如果落在标题/搜索区域，不会启动列表滚动，关闭与搜索仍走各自输入/点击路径；搜索文本真正变化时列表回到顶部。
-- 实验帧：`captures/arkts/latest/miuix-canvas-lab-final.jpeg`（节点版打开）、`miuix-canvas-components-open.jpeg` / `miuix-canvas-components-study.jpeg` / `miuix-canvas-components-search.jpeg`、`miuix-canvas-library-banks.jpeg` / `miuix-canvas-library-favorites.jpeg` / `miuix-canvas-library-scroll.jpeg` / `miuix-canvas-library-search.jpeg`；根目录 `docs/miuix-canvas.md` 与本文件记录参数。
+- 实验帧：`captures/arkts/latest/miuix-canvas-lab-final.jpeg`（节点版打开）、`miuix-canvas-components-open.jpeg` / `miuix-canvas-components-study.jpeg` / `miuix-canvas-components-search.jpeg`、`miuix-canvas-library-banks.jpeg` / `miuix-canvas-library-favorites.jpeg` / `miuix-canvas-library-scroll.jpeg` / `miuix-canvas-library-search.jpeg`、`miuix-canvas-study-*.jpeg`；根目录 `docs/miuix-canvas.md` 与本文件记录参数。
 - 以 1280×2832、density 3.5 模拟器（Canvas 实际 1280×2597，`downsample=8`、2 次盒式模糊、3 层渐进）：
   - 首次打开 Sheet（无缓存）：base capture≈28ms、blur≈87ms、放大并裁成全分辨率蒙版位图≈81ms；header capture≈6ms、blur≈67ms、全分辨率构建≈19ms；整帧 render≈397ms。
   - 关闭 Sheet 后重绘：整帧 render≈20ms（旧离屏路径）。
@@ -78,20 +79,22 @@ pages/MiuixLab.ets + entryability/MiuixLabAbility.ets  独立实验入口
   - 玻璃对话框：首次打开整帧≈92ms（卡片区域 capture≈6ms、blur≈41ms、全分辨率位图构建与离屏整帧）；缓存命中后重开/聚焦/输入输入框为直写，整帧≈6–11ms，`MiuixDialog` 缓存合成≈0–1ms。
   - 玻璃菜单：首次打开离屏≈36–44ms（capture≈1–3ms、blur≈10–16ms + 整帧），命中后直写；“重命名 / 移除”点击后打开对应真实业务对话框。
   - 真实题库/收藏页：启动与数据到达后的离屏帧≈28–41ms；新建题单对话框首次打开≈72ms（键盘弹出后视口收缩重建≈102ms，继续输入直写≈2ms）；重命名对话框≈72ms、移除确认≈74ms（capture≈6–8ms、blur≈36–43ms）；真实创建/重命名/移除后模型发布新快照，底部玻璃栏重建≈34–38ms。
+  - 真实学习页：首帧离屏≈41–45ms（底栏两处玻璃底）；作答/换题后的底栏重建≈39–54ms；学习页滚动拖动期间直写≈8–9ms/帧，松手后底栏重建≈47ms。
+  - 真实目录（173 题窗口化）：首次打开≈311ms（base capture≈21ms/blur≈63ms/全分辨率≈70ms，header band capture≈12ms/blur≈49ms/全分辨率≈18ms，整帧离屏）；打开后滚动期间 base/header 缓存命中直写≈24–25ms/帧，松手后 Header 带重建一次≈170ms；聚焦搜索框/键盘 RESIZE 引起底图与 Header 重建≈131–263ms，之后的输入不重复整屏重算。
   - 底部玻璃手机栏：首次构建离屏≈60ms（导航胶囊 capture≈3ms/blur≈10ms，操作胶囊 capture≈1ms/blur≈3ms，余为整帧）；切 Tab/换选中项等背景变化后重建≈34–38ms；滚动拖动期间保持缓存直写≈3–4ms/帧，松手后离屏重建一次≈38ms；搜索输入期间直写≈1–2ms/键，失焦后重建。
   - 键盘 RESIZE：实验页与 Q-App 一样设置 `KeyboardAvoidMode.RESIZE`，键盘弹出后画布变矮，手机栏随之上移；底部玻璃栏因视口/几何变化离屏重建一次≈48ms，之后输入为直写。
   - 列表滚动期间热帧直写 11–15ms/帧；每次拖动结束到 Header 渐进带重新算完约 150–165ms（离屏一次）。初次冷启动/离屏渲染耗时受模拟器负载影响，近期一次达到≈730ms，仍需预热与进一步降首帧。
   - 当前缓存分层：低分辨率模糊 `ImageData` → 低分辨率 `ImageBitmap` → 按圆角裁切的全分辨率蒙版 `ImageBitmap`；全分辨率位图合成时 1:1 绘制、不再缩放/裁剪。缓存 key 由调用方（`cacheKey`）保证底层场景、几何、深浅色、参数不变。
   - 剩余瓶颈：首次打开仍≈375ms–730ms（含低分辨率模糊、全分辨率蒙版构建；直写前必须有缓存）；拖动期间 Header 渐进带保持拖动开始时的缓存，松手才重算（为保持热帧直写），因此还没有随滚动实时虚化的增量算法；尚无通用滚动容器/惯性。下一步：预热玻璃底与 Header 缓存；把 Header 渐进带改为按滚动增量/分块采样，使滚动期间也能实时虚化并避免离屏整帧；建立自动回归断言与阈值。
-  - 搜索输入已通过 ArkUI IME 桥可用，目录可在 GlassSheet 内拖动滚动，题库/收藏实验页可滚动；对话框内的 `TextField` 聚焦/输入/禁用按钮/遮罩关闭已实机验证，卡片具备手绘模糊底；真实数据下已验证长按菜单 → 重命名（预填、输入、保存）→ 列表更新，以及移除（说明、红色确认、列表移除）；底部玻璃导航胶囊/操作胶囊、Tab 切换、加号打开系统文件选择器、键盘 RESIZE 与滚动后背景刷新已实机验证。尚无惯性/回弹、自绘光标/选区与无障碍语义。
+  - 学习页真实数据实机验证：正确选项(蓝色实心圈) / 错误选项(红色 X + 浅红底) / 正确答案高亮 / 解析卡 / 查看与收起讲解 / 下一题；目录打开、滚动（173 题窗口化）、搜索“浮点”、点击结果聚焦题目均通过。底部玻璃栏、滚动后重建与头部冻结在真实目录中复测。尚无惯性/回弹、自绘光标/选区与无障碍语义。
 - 已确认只手绘实现，不调用系统模糊/材质/滤镜；代码里出现这些 API 只在注释中（说明禁用）。
 - 复现方法见 `ArkTS/README.md` 的「纯 ArkTS 自绘 Miuix（开发中）」。
 
 ## 4. 下一阶段（按顺序）
 
-1. 页面迁移：在已接入真实题库/题单数据的页面上补 `model.search` 搜索结果行、完整“新建题单（选题/搜索/全选）”流程、导入结果实机走查，以及 `Index` 手机/侧栏路径；随后迁移学习页与目录/书签弹层。
-2. 真实组件补全：SidePanel、真实 Sheet/Dialog/Menu 进出场动画、NavigationBar/PhoneBar 的学习页操作内容（课时操作胶囊）与完整菜单项；补齐 Checkbox 实机走查、按压反馈、自绘光标/选区与无障碍语义。
+1. 页面迁移：把已接入真实数据的学习页与题库/收藏页合并进统一的自绘应用入口（底部学习/题库切换、Index 手机/侧栏路径）；补题库页 `model.search` 搜索结果行、完整“新建题单（选题/搜索/全选）”流程与导入结果实机走查；迁移书签弹层、富文本样式、侧栏/宽屏。
+2. 真实组件补全：SidePanel、真实 Sheet/Dialog/Menu 进出场动画、完整菜单项；补齐 Checkbox 实机走查、按压反馈、自绘光标/选区与无障碍语义。
 3. 性能收尾：预热玻璃缓存、滚动时仅重算 Header 带、减少首帧 375ms；建立帧耗时回归断言与阈值（直写已落地）。
 3. 组件迁移：`Surface`、`Card`、`Button`、`TextField`、`NavigationBar`、`Sheet`、`Popup`、侧栏等逐一改为自绘节点，并保留 ArkUI 文本输入/IME 与语义桥。
-4. Q&A 页面迁移：学习页/题库/目录/收藏/侧栏/宽屏逐页替换；旧 `miuix/` 作为对照保留到功能对齐。
+4. Q&A 页面切换：用新的自绘应用入口替换 `EntryAbility` 的旧页面；旧 `miuix/` 作为对照保留到功能对齐；富文本/书签/侧栏/宽屏尚未迁移。
 5. 验证、文档、推送与可复现的自动断言（禁止系统 blur API 的 grep 检查、性能门槛、关键截图）。
