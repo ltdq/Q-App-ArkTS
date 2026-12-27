@@ -10,6 +10,8 @@ import { MiuixColumn, MiuixRow, MiuixText } from './MiuixNodes';
 import { MiuixIcon } from './MiuixComponents';
 import { MiuixGlyph } from './MiuixGlyphs';
 import { MiuixGlassBox } from './MiuixGlassBox';
+import { MiuixGlassKind } from './MiuixGlassMaterial';
+import { MiuixGlassShadowKind } from './MiuixGlassShadow';
 import {
   MiuixAppTokens,
   MiuixGlass,
@@ -94,6 +96,8 @@ export function MiuixNavigationBar(props: MiuixNavigationBarProps): MiuixSceneNo
     borderColor: props.colors.glassStroke,
     borderWidth: MiuixGlass.strokeWidth,
     blur: MiuixGlass.materialBlurPuredThin,
+    material: MiuixGlassKind.PuredThin,
+    shadow: MiuixGlassShadowKind.Float,
     cacheKey: props.cacheKey,
     debugLog: props.debugLog
   });
@@ -120,6 +124,8 @@ export function MiuixActionCapsule(props: MiuixActionCapsuleProps): MiuixSceneNo
     borderColor: props.colors.glassStroke,
     borderWidth: MiuixGlass.strokeWidth,
     blur: MiuixGlass.materialBlurPuredThin,
+    material: MiuixGlassKind.PuredThin,
+    shadow: MiuixGlassShadowKind.Regular,
     cacheKey: props.cacheKey,
     debugLog: props.debugLog
   });
@@ -146,6 +152,8 @@ export function MiuixFloatingToolbar(props: MiuixFloatingToolbarProps): MiuixSce
     borderColor: props.colors.glassStroke,
     borderWidth: MiuixGlass.strokeWidth,
     blur: MiuixGlass.materialBlurPuredThin,
+    material: MiuixGlassKind.PuredThin,
+    shadow: MiuixGlassShadowKind.Regular,
     cacheKey: props.cacheKey,
     debugLog: props.debugLog
   });

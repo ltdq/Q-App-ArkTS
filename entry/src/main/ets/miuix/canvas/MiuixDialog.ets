@@ -11,6 +11,7 @@ import { MiuixCanvasColorScheme } from './MiuixCanvasColors';
 import { MiuixColumn, MiuixRow, MiuixSpacer, MiuixText } from './MiuixNodes';
 import { MiuixButton, MiuixButtonRole } from './MiuixComponents';
 import { handBlurImageData } from './MiuixBlur';
+import { applyMiuixGlassMaterial, drawMiuixGlassRim, MiuixGlassKind } from './MiuixGlassMaterial';
 import { roundRectPath } from './MiuixDraw';
 import { MiuixGlass, MiuixShape, MiuixSizes, MiuixTypography } from '../MiuixTokens';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -76,10 +77,8 @@ export class MiuixDialogNode extends MiuixSceneNode {
       paddingLeft: 24,
       paddingRight: 24,
       gap: 0,
-      // 背景由 DialogNode 的玻璃模糊 + dialogFill 着色提供；卡片本身只负责圆角裁剪、边框与内容。
+      // 背景由 DialogNode 的 Miuix Glass 材质与边缘光提供；卡片本身只负责圆角裁剪与内容。
       cornerRadius: MiuixShape.dialog,
-      borderColor: props.colors.glassHighlight,
-      borderWidth: 1,
       clip: true
     });
   }
@@ -107,19 +106,24 @@ export class MiuixDialogNode extends MiuixSceneNode {
       bottomLeft: MiuixShape.dialog
     };
     const cardRect = new MiuixRect(this.card.x, this.card.y, this.card.width, this.card.height);
+    // 上游 GlassDialog 的 backdrop 是先压暗（scrim）再模糊/着色的；因此先画 scrim 再回读卡片区域。
+    ctx.save();
+    ctx.fillStyle = env.colors.scrim;
+    ctx.fillRect(0, 0, env.viewport.width, env.viewport.height);
+    ctx.restore();
     const fullKey = this.glassCacheKey(env);
     let bitmap: ImageBitmap | null = fullKey !== null ? env.backdrop.cacheGetBitmap(fullKey) : null;
     const hit = bitmap !== null;
     if (bitmap === null) {
       const start = Date.now();
       const ds = Math.max(1, Math.round(this.props.downsample ?? 8));
-      // 必须先在 scrim 之前回读页面像素，才能得到底层内容的模糊效果。
       const image = env.backdrop.capture(cardRect, ds);
       if (image !== null) {
         const factor = image.width / Math.max(1, cardRect.width * env.viewport.density);
         const sigma = (this.props.baseBlur ?? MiuixGlass.materialBlurDialog) * env.viewport.density * factor;
         const blurStart = Date.now();
         const blurred = handBlurImageData(image, sigma, 2);
+        applyMiuixGlassMaterial(blurred, MiuixGlassKind.Dialog, env.viewport.dark);
         const lowBitmap = env.backdrop.toBitmap(blurred);
         if (lowBitmap !== null) {
           bitmap = env.backdrop.toFullResBitmap(lowBitmap, cardRect, corners);
@@ -136,20 +140,12 @@ export class MiuixDialogNode extends MiuixSceneNode {
       }
     }
     const compositeStart = Date.now();
-    ctx.save();
-    ctx.fillStyle = env.colors.scrim;
-    ctx.fillRect(0, 0, env.viewport.width, env.viewport.height);
-    ctx.restore();
     if (bitmap !== null) {
       env.backdrop.compositeMaskedBitmap(bitmap, cardRect);
     }
-    // 玻璃着色（dialogFill 半透明填充）覆盖在模糊底图上。
-    ctx.save();
-    roundRectPath(ctx, cardRect.x, cardRect.y, cardRect.width, cardRect.height, corners);
-    ctx.fillStyle = env.colors.dialogFill;
-    ctx.fill();
-    ctx.restore();
     this.card.paint(env);
+    drawMiuixGlassRim(ctx, cardRect.x, cardRect.y, cardRect.width, cardRect.height, corners,
+      MiuixGlassKind.Dialog, env.viewport.dark);
     if (this.props.debugLog === true && hit) {
       hilog.info(0x0000, 'MiuixDialog', 'glass cache hit composite=' + (Date.now() - compositeStart).toString() + 'ms');
     }

@@ -11,6 +11,8 @@ import { MiuixCanvasColorScheme } from './MiuixCanvasColors';
 import { handBlurImageData } from './MiuixBlur';
 import { roundRectPath } from './MiuixDraw';
 import { MiuixGlass } from '../MiuixTokens';
+import { applyMiuixGlassMaterial, drawMiuixGlassRim, MiuixGlassKind } from './MiuixGlassMaterial';
+import { drawMiuixGlassShadow, MiuixGlassShadowKind } from './MiuixGlassShadow';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 
 export interface MiuixGlassBoxProps {
@@ -28,6 +30,11 @@ export interface MiuixGlassBoxProps {
   downsample?: number;
   // 底层内容修订键；传入后启用自绘模糊/缓存，缺省则每帧离屏重算。
   cacheKey?: string;
+  // 传入后改用 Miuix Glass 材质色层（模糊后按上游配方 blend）并绘制 bloom 边缘光；
+  // 此时 fill/边框不再参与绘制（fill 仅作为无材质时的兜底）。
+  material?: MiuixGlassKind;
+  // 可选的 Miuix GlassShadows 投影（Float/Regular）；在玻璃底之下、页面内容之上绘制。
+  shadow?: MiuixGlassShadowKind;
   debugLog?: boolean;
 }
 
@@ -61,7 +68,8 @@ export class MiuixGlassBoxNode extends MiuixSceneNode {
     return pageKey + '|glassbox|' + env.viewport.width.toFixed(2) + 'x' + env.viewport.height.toFixed(2) + '|' +
       this.x.toFixed(2) + ',' + this.y.toFixed(2) + ',' + this.width.toFixed(2) + ',' + this.height.toFixed(2) + '|' +
       (this.props.blur ?? MiuixGlass.materialBlurPuredThin).toString() + '|' +
-      (this.props.downsample ?? 8).toString() + '|' + (env.viewport.dark ? 'd' : 'l');
+      (this.props.downsample ?? 8).toString() + '|' + (env.viewport.dark ? 'd' : 'l') + '|' +
+      (this.props.material !== undefined ? 'm' + this.props.material.toString() : 'flat');
   }
 
   isDirectSafe(env: MiuixCanvasEnv): boolean {
@@ -122,6 +130,9 @@ export class MiuixGlassBoxNode extends MiuixSceneNode {
         const sigma = (this.props.blur ?? MiuixGlass.materialBlurPuredThin) * env.viewport.density * factor;
         const blurStart = Date.now();
         const blurred = handBlurImageData(image, sigma, 2);
+        if (this.props.material !== undefined) {
+          applyMiuixGlassMaterial(blurred, this.props.material, env.viewport.dark);
+        }
         const lowBitmap = env.backdrop.toBitmap(blurred);
         if (lowBitmap !== null) {
           bitmap = env.backdrop.toFullResBitmap(lowBitmap, boxRect, corners);
@@ -136,20 +147,29 @@ export class MiuixGlassBoxNode extends MiuixSceneNode {
       }
     }
     const compositeStart = Date.now();
+    if (this.props.shadow !== undefined) {
+      drawMiuixGlassShadow(env, boxRect.x, boxRect.y, boxRect.width, boxRect.height, corners, this.props.shadow);
+    }
     if (bitmap !== null) {
       env.backdrop.compositeMaskedBitmap(bitmap, boxRect);
     }
-    ctx.save();
-    roundRectPath(ctx, boxRect.x, boxRect.y, boxRect.width, boxRect.height, corners);
-    ctx.fillStyle = this.props.fill;
-    ctx.fill();
-    ctx.restore();
+    const material = this.props.material;
+    if (material === undefined) {
+      ctx.save();
+      roundRectPath(ctx, boxRect.x, boxRect.y, boxRect.width, boxRect.height, corners);
+      ctx.fillStyle = this.props.fill;
+      ctx.fill();
+      ctx.restore();
+    }
     ctx.save();
     roundRectPath(ctx, boxRect.x, boxRect.y, boxRect.width, boxRect.height, corners);
     ctx.clip();
     this.content.paint(env);
     ctx.restore();
-    if (this.props.borderColor !== undefined && (this.props.borderWidth ?? 0) > 0) {
+    if (material !== undefined) {
+      drawMiuixGlassRim(ctx, boxRect.x, boxRect.y, boxRect.width, boxRect.height, corners, material,
+        env.viewport.dark);
+    } else if (this.props.borderColor !== undefined && (this.props.borderWidth ?? 0) > 0) {
       ctx.save();
       roundRectPath(ctx, boxRect.x, boxRect.y, boxRect.width, boxRect.height, corners);
       ctx.strokeStyle = this.props.borderColor;

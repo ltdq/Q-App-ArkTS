@@ -9,6 +9,7 @@ import {
   MiuixSceneNode
 } from './MiuixCanvasCore';
 import { handBlurImageData, handFadeAlphaByVertical, handProgressiveBlurImageData } from './MiuixBlur';
+import { applyMiuixGlassMaterial, drawMiuixGlassRim, MiuixGlassKind } from './MiuixGlassMaterial';
 import { roundRectPath } from './MiuixDraw';
 
 export interface MiuixGlassSheetProps {
@@ -114,6 +115,7 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
             const sigma = this.props.baseBlur * viewport.density * factor;
             const blurStart = Date.now();
             blurredBase = handBlurImageData(baseImage, sigma, 2);
+            applyMiuixGlassMaterial(blurredBase, MiuixGlassKind.Sheet, env.viewport.dark);
             const blurDone = Date.now();
             if (baseKey !== null) {
               env.backdrop.cachePut(baseKey, blurredBase);
@@ -150,13 +152,6 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
         hilog.info(0x0000, 'MiuixGlass', 'sheet base full bitmap hit composite=' + (Date.now() - compositeStart).toString() + 'ms');
       }
     }
-    // 玻璃着色（半透明填充）。
-    ctx.save();
-    roundRectPath(ctx, sheetRect.x, sheetRect.y, sheetRect.width, sheetRect.height, corners);
-    ctx.fillStyle = colors.sheetFill;
-    ctx.fill();
-    ctx.restore();
-
     // Sheet 内容：在 Header 下方开始；scrollOffset > 0 时顶部内容进入 Header 下方，供渐进模糊采样。
     ctx.save();
     roundRectPath(ctx, sheetRect.x, sheetRect.y, sheetRect.width, sheetRect.height, corners);
@@ -228,24 +223,9 @@ export class MiuixGlassSheetNode extends MiuixSceneNode {
     this.props.header.paint(env);
     ctx.restore();
 
-    // 顶部高光与细边（手绘描边，不是系统玻璃材质）。
-    ctx.save();
-    roundRectPath(ctx, sheetRect.x + 0.5, sheetRect.y + 0.5, sheetRect.width - 1, sheetRect.height, corners);
-    ctx.strokeStyle = colors.glassStroke;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    const inset = this.props.cornerRadius;
-    const highlight = ctx.createLinearGradient(inset, 0, width - inset, 0);
-    highlight.addColorStop(0, 'rgba(255, 255, 255, 0)');
-    highlight.addColorStop(0.5, colors.glassHighlight);
-    highlight.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.strokeStyle = highlight;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(inset, sheetRect.y + 0.5);
-    ctx.lineTo(width - inset, sheetRect.y + 0.5);
-    ctx.stroke();
-    ctx.restore();
+    // Miuix Glass 的 bloom 边缘光（手绘渐变描边，不是系统材质/阴影）。
+    drawMiuixGlassRim(ctx, sheetRect.x, sheetRect.y, sheetRect.width, sheetRect.height, corners,
+      MiuixGlassKind.Sheet, env.viewport.dark);
   }
 
   private baseCacheKey(env: MiuixCanvasEnv): string | null {

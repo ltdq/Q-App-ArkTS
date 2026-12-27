@@ -12,6 +12,8 @@ import { MiuixColumn, MiuixRow, MiuixText } from './MiuixNodes';
 import { MiuixIcon } from './MiuixComponents';
 import { MiuixGlyph } from './MiuixGlyphs';
 import { handBlurImageData } from './MiuixBlur';
+import { applyMiuixGlassMaterial, drawMiuixGlassRim, MiuixGlassKind } from './MiuixGlassMaterial';
+import { drawMiuixGlassShadow, MiuixGlassShadowKind } from './MiuixGlassShadow';
 import { roundRectPath } from './MiuixDraw';
 import { MiuixGlass, MiuixShape, MiuixSizes, MiuixTypography } from '../MiuixTokens';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -84,8 +86,6 @@ export class MiuixMenuNode extends MiuixSceneNode {
       paddingRight: 0,
       gap: 0,
       cornerRadius: MiuixShape.popup,
-      borderColor: props.colors.glassHighlight,
-      borderWidth: 1,
       clip: true
     });
   }
@@ -184,6 +184,7 @@ export class MiuixMenuNode extends MiuixSceneNode {
         const sigma = (this.props.baseBlur ?? MiuixGlass.materialBlurPopup) * env.viewport.density * factor;
         const blurStart = Date.now();
         const blurred = handBlurImageData(image, sigma, 2);
+        applyMiuixGlassMaterial(blurred, MiuixGlassKind.Dialog, env.viewport.dark);
         const lowBitmap = env.backdrop.toBitmap(blurred);
         if (lowBitmap !== null) {
           bitmap = env.backdrop.toFullResBitmap(lowBitmap, cardRect, corners);
@@ -198,15 +199,14 @@ export class MiuixMenuNode extends MiuixSceneNode {
       }
     }
     const compositeStart = Date.now();
+    drawMiuixGlassShadow(env, cardRect.x, cardRect.y, cardRect.width, cardRect.height, corners,
+      MiuixGlassShadowKind.Regular);
     if (bitmap !== null) {
       env.backdrop.compositeMaskedBitmap(bitmap, cardRect);
     }
-    ctx.save();
-    roundRectPath(ctx, cardRect.x, cardRect.y, cardRect.width, cardRect.height, corners);
-    ctx.fillStyle = env.colors.barFill;
-    ctx.fill();
-    ctx.restore();
     this.card.paint(env);
+    drawMiuixGlassRim(ctx, cardRect.x, cardRect.y, cardRect.width, cardRect.height, corners,
+      MiuixGlassKind.Dialog, env.viewport.dark);
     if (this.props.debugLog === true && hit) {
       hilog.info(0x0000, 'MiuixMenu', 'glass cache hit composite=' + (Date.now() - compositeStart).toString() + 'ms');
     }
